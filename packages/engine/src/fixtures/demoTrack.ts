@@ -23,7 +23,7 @@ export interface DemoTrack {
 
 export interface DemoTrackOptions {
   sampleRate?: number;
-  /** Silence before the first beat, seconds. */
+  /** Silence before the first beat, seconds. The default puts a snare at 12.384 s, as in the brief. */
   leadIn?: number;
   /** BPM of the first and second section. */
   bpmA?: number;
@@ -35,7 +35,7 @@ export interface DemoTrackOptions {
 
 export function generateDemoTrack(options: DemoTrackOptions = {}): DemoTrack {
   const sr = options.sampleRate ?? 44100;
-  const leadIn = options.leadIn ?? 0.5;
+  const leadIn = options.leadIn ?? 0.44025;
   const bpmA = options.bpmA ?? 100;
   const bpmB = options.bpmB ?? 128;
   const barsA = options.barsA ?? 4;
