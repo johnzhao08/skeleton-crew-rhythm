@@ -113,7 +113,7 @@ async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): P
   selectedId = null;
   viewStart = 0;
   onChartChanged();
-  for (const id of ["play", "rewind", "cue-flash", "cue-example", "export", "run-start"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of ["play", "rewind", "cue-flash", "cue-example", "cue-all-onsets", "export", "run-start"]) $<HTMLButtonElement>(id).disabled = false;
 }
 
 $("load-demo").onclick = async () => {
@@ -184,10 +184,21 @@ function renderIssues(): void {
     el.innerHTML = `<div class="issue" style="color:var(--ok)">✓ Chart valid (${compiled.cues.length} cues)</div>`;
     return;
   }
+  const perCode = new Map<string, number>();
   for (const i of compiled.issues) {
+    const n = (perCode.get(i.code) ?? 0) + 1;
+    perCode.set(i.code, n);
+    if (n > 3) continue;
     const d = document.createElement("div");
     d.className = `issue ${i.severity}`;
     d.textContent = `${i.severity === "error" ? "✕" : "!"} ${i.message}`;
+    el.append(d);
+  }
+  for (const [code, n] of perCode) {
+    if (n <= 3) continue;
+    const d = document.createElement("div");
+    d.className = "issue warning";
+    d.textContent = `… and ${n - 3} more "${code}" issues`;
     el.append(d);
   }
 }
@@ -227,6 +238,16 @@ $("cue-flash").onclick = () => {
   chart!.cues.push({ id: nextId("flash"), kind: "flash", at: { type: "time", time: Math.round(clock.heard() * 1000) / 1000 } });
   onChartChanged();
 };
+$("cue-all-onsets").onclick = () => {
+  if (!chart) return;
+  const band = $<HTMLSelectElement>("onset-band").value;
+  const onsets = chart.onsets.filter((o) => band === "all" || band.split("+").includes(o.band ?? "mid"));
+  // Each slam snaps to its onset, so correcting a marker moves its slam.
+  chart.cues = onsets.map((o) => ({ id: `slam-${o.id}`, kind: "slam", at: { type: "onset", markerId: o.id }, judged: true }));
+  log(`chart replaced: ${chart.cues.length} slams on ${band} onsets`);
+  onChartChanged();
+};
+
 $("cue-example").onclick = () => {
   if (!chart) return;
   chart.cues = [];

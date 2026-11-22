@@ -59,6 +59,14 @@
             <button id="cue-fade" disabled title="Lighting fade starting at the selected marker, four beats long">Fade (4 beats) at selected marker</button>
             <button id="cue-flash" disabled>Flash at playhead</button>
             <button id="cue-example" disabled>Build example chart</button>
+            <button id="cue-all-onsets" disabled title="Replace the chart with a judged slam on every onset in the chosen band">Slam on every onset</button>
+            <select id="onset-band" title="Which onsets get a slam">
+              <option value="all">all bands</option>
+              <option value="low">low (kick-like)</option>
+              <option value="mid">mid (snare-like)</option>
+              <option value="high">high (hat-like)</option>
+              <option value="low+mid">low + mid</option>
+            </select>
           </div>
           <table id="cue-table"><thead><tr><th>id</th><th>kind</th><th>anchor</th><th>start s</th><th>end s</th><th>beat</th><th></th></tr></thead><tbody></tbody></table>
           <div id="issues"></div>
