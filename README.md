@@ -1,0 +1,18 @@
+# Skeleton Crew rhythm engine
+
+A reusable rhythm engine for the browser, plus the apps that prove it. See the [project brief](docs/skeleton-crew-project-brief.md).
+
+| Path | What it is |
+| --- | --- |
+| `packages/engine` | The shared engine: audio analysis, beat grid, charts, cue timeline, clock, judgement, calibration. |
+| `apps/engine-lab` | A test bench for exercising each engine feature by hand. |
+| `docs/` | Brief and research. |
+
+## Setup
+
+```sh
+npm install
+npm test          # engine unit tests
+npm run typecheck
+npm run lab       # open the engine lab at http://localhost:5173
+```
