@@ -5,7 +5,7 @@ A reusable rhythm engine for the browser, plus the apps that prove it. See the [
 | Path | What it is |
 | --- | --- |
 | `packages/engine` | The shared engine: audio analysis, beat grid, charts, cue timeline, clock, judgement, calibration. |
-| `apps/engine-lab` | A test bench for exercising each engine feature by hand. |
+| `apps/engine-lab` | A test bench for exercising each engine feature by hand ([guide](apps/engine-lab/README.md)). |
 | `docs/` | Brief and research. |
 
 ## Setup
