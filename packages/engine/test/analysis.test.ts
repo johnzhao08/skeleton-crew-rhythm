@@ -54,3 +54,8 @@ describe("analysis on the demo track", () => {
     expect(at(hat.time)?.band).toBe("high");
   });
 });
+
+test("the demo track has a snare at 12.384 s, as in the brief", () => {
+  const track = generateDemoTrack();
+  expect(track.hits.some((h) => h.instrument === "snare" && Math.abs(h.time - 12.384) < 1e-9)).toBe(true);
+});

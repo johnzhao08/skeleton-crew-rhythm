@@ -1,0 +1,703 @@
+import {
+  addMarker,
+  analyzeRecording,
+  bufferToMono,
+  CalibrationStore,
+  clickTrack,
+  compileChart,
+  createChart,
+  CuePlayer,
+  CueTimeline,
+  decodeAudio,
+  describeRecording,
+  judgeAtFrameTime,
+  JudgementSession,
+  makeFrames,
+  matchEvents,
+  matchRecording,
+  moveMarker,
+  nearestMarker,
+  parseChart,
+  removeMarker,
+  replayWithFrames,
+  scheduleClick,
+  serializeChart,
+  SoundScheduler,
+  TapTest,
+  Transport,
+  visualSongTime,
+  type AnalysisResult,
+  type CalibrationProfile,
+  type Chart,
+  type CompiledChart,
+  type Cue,
+  type Judgement,
+  type Marker,
+  type RawInput,
+  type RecordingRef,
+  type ScheduledSound,
+  type Target,
+} from "@skeleton-crew/engine";
+import { encodeWav, generateDemoTrack, type DemoTrack } from "@skeleton-crew/engine/fixtures";
+import { drawStage } from "./stage.ts";
+import { Waveform } from "./waveform.ts";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const fmt = (t: number, d = 3) => (Number.isFinite(t) ? t.toFixed(d) : "—");
+
+// ---------- Engine objects ----------
+const ctx = new AudioContext({ latencyHint: "interactive" });
+const transport = new Transport(ctx);
+const clock = transport.clock;
+const sounds = new SoundScheduler(clock);
+const store = new CalibrationStore();
+const waveform = new Waveform($<HTMLCanvasElement>("wave"));
+
+// ---------- App state ----------
+interface Track {
+  name: string;
+  buffer: AudioBuffer;
+  mono: Float32Array;
+  recording: RecordingRef;
+  truth?: DemoTrack;
+}
+let track: Track | null = null;
+let analysis: AnalysisResult | null = null;
+let chart: Chart | null = null;
+let compiled: CompiledChart | null = null;
+let timeline: CueTimeline | null = null;
+let cuePlayer: CuePlayer | null = null;
+let selectedId: string | null = null;
+let profile: CalibrationProfile = store.load(store.activeSetup);
+let viewStart = 0;
+
+interface Run {
+  session: JudgementSession;
+  targets: Target[];
+  startMs: number;
+}
+let run: Run | null = null;
+let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; k: number; cal: { inputOffsetMs: number; visualOffsetMs: number } } | null = null;
+
+// ---------- Loading ----------
+async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): Promise<void> {
+  $("track-info").textContent = `Decoding ${name}…`;
+  const buffer = await decodeAudio(ctx, bytes);
+  const recording = await describeRecording(name, bytes, buffer.duration);
+  const mono = bufferToMono(buffer);
+  track = { name, buffer, mono, recording, truth };
+  transport.setBuffer(buffer);
+  waveform.setAudio(mono, buffer.sampleRate);
+  $("track-info").textContent = `${name} · ${fmt(buffer.duration, 2)} s · ${buffer.sampleRate} Hz · ${buffer.numberOfChannels} ch · sha256 ${recording.sha256.slice(0, 12)}…`;
+
+  const t0 = performance.now();
+  analysis = analyzeRecording(mono, buffer.sampleRate);
+  const ms = performance.now() - t0;
+  const bpms = analysis.tempo.bpm;
+  const lines = [
+    `Analysis ${ms.toFixed(0)} ms · ${analysis.onsets.length} onsets · ${analysis.beats.length} beats · tempo ${Math.min(...bpms).toFixed(1)}–${Math.max(...bpms).toFixed(1)} BPM`,
+  ];
+  if (truth) {
+    const loud = [...new Set(truth.hits.filter((h) => h.instrument !== "hat").map((h) => h.time))];
+    const o = matchEvents(analysis.onsets.map((m) => m.time), loud, 0.01);
+    const b = matchEvents(analysis.beats.map((m) => m.time), truth.beats, 0.05);
+    lines.push(
+      `vs ground truth · kick/snare/stab onsets: recall ${(o.recall * 100).toFixed(1)}%, mean |err| ${(o.meanAbsError * 1000).toFixed(2)} ms (extra onsets are mostly hats)`,
+      `                · beats: F1 ${(b.f1 * 100).toFixed(1)}%, mean |err| ${(b.meanAbsError * 1000).toFixed(2)} ms, missed ${b.missed.map((t) => t.toFixed(2)).join(", ") || "none"}, extra ${b.extra.map((t) => t.toFixed(2)).join(", ") || "none"}`,
+      `                · grey ticks above the beat lane are the true beats`,
+    );
+  }
+  $("analysis-info").textContent = lines.join("\n");
+
+  chart = createChart(recording, { title: name, beats: analysis.beats, onsets: analysis.onsets, cues: [] });
+  selectedId = null;
+  viewStart = 0;
+  onChartChanged();
+  for (const id of ["play", "rewind", "cue-flash", "cue-example", "export", "run-start"]) $<HTMLButtonElement>(id).disabled = false;
+}
+
+$("load-demo").onclick = async () => {
+  const truth = generateDemoTrack({ sampleRate: 44100 });
+  const wav = encodeWav(truth.samples, truth.sampleRate);
+  await loadBytes("demo-percussion.wav", wav.buffer.slice(0) as ArrayBuffer, truth);
+};
+
+$<HTMLInputElement>("file").onchange = async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (f) await loadBytes(f.name, await f.arrayBuffer());
+};
+
+// ---------- Chart ----------
+function onChartChanged(): void {
+  if (!chart) return;
+  compiled = compileChart(chart);
+  timeline = new CueTimeline(compiled.cues);
+  cuePlayer = new CuePlayer(timeline);
+  cuePlayer.seek(clock.heard());
+  renderCueTable();
+  renderIssues();
+  rebuildSounds();
+  const firstFade = compiled.cues.find((c) => c.kind === "fade");
+  const firstImpact = compiled.cues.find((c) => c.judged);
+  $<HTMLButtonElement>("seek-fade").disabled = !firstFade;
+  $<HTMLButtonElement>("seek-warn").disabled = !firstImpact;
+  $("recording-ref").textContent = `recording: ${chart.recording.name} · ${chart.recording.duration} s · sha256 ${chart.recording.sha256}`;
+  updateSelectionButtons();
+}
+
+function anchorText(c: Cue): string {
+  const a = c.at;
+  const base = a.type === "time" ? `t=${a.time.toFixed(3)}` : a.type === "cue" ? `cue:${a.cueId}${a.edge === "end" ? ".end" : ""}` : `${a.type}:${a.markerId}`;
+  return base + (c.offsetBeats ? ` ${c.offsetBeats > 0 ? "+" : ""}${c.offsetBeats} beats` : "");
+}
+
+function renderCueTable(): void {
+  const body = $("cue-table").querySelector("tbody")!;
+  body.innerHTML = "";
+  if (!chart || !compiled) return;
+  for (const cue of chart.cues) {
+    const cc = compiled.byId.get(cue.id);
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${cue.id}</td><td>${cue.kind}${cue.judged ? " ★" : ""}</td><td>${anchorText(cue)}</td><td>${fmt(cc?.start ?? NaN)}</td><td>${fmt(cc?.end ?? NaN)}</td><td>${fmt(cc?.beat ?? NaN, 2)}</td>`;
+    const td = document.createElement("td");
+    const seek = document.createElement("button");
+    seek.textContent = "▶";
+    seek.title = "Seek here";
+    seek.onclick = () => cc && seekTo(cc.start - 0.5);
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.onclick = () => {
+      chart!.cues = chart!.cues.filter((c) => c.id !== cue.id);
+      onChartChanged();
+    };
+    td.append(seek, del);
+    tr.append(td);
+    body.append(tr);
+  }
+}
+
+function renderIssues(): void {
+  const el = $("issues");
+  el.innerHTML = "";
+  if (!compiled) return;
+  if (compiled.ok && !compiled.issues.length) {
+    el.innerHTML = `<div class="issue" style="color:var(--ok)">✓ Chart valid (${compiled.cues.length} cues)</div>`;
+    return;
+  }
+  for (const i of compiled.issues) {
+    const d = document.createElement("div");
+    d.className = `issue ${i.severity}`;
+    d.textContent = `${i.severity === "error" ? "✕" : "!"} ${i.message}`;
+    el.append(d);
+  }
+}
+
+let cueCounter = 1;
+const nextId = (p: string) => {
+  while (chart?.cues.some((c) => c.id === `${p}${cueCounter}`)) cueCounter++;
+  return `${p}${cueCounter++}`;
+};
+
+function selectedMarker(): Marker | undefined {
+  if (!chart || !selectedId) return;
+  return [...chart.beats, ...chart.onsets].find((m) => m.id === selectedId);
+}
+
+function addImpact(onset: Marker): void {
+  const slam = nextId("slam");
+  chart!.cues.push(
+    { id: slam, kind: "slam", at: { type: "onset", markerId: onset.id }, judged: true },
+    { id: nextId("warn"), kind: "warning", at: { type: "cue", cueId: slam }, offsetBeats: -2, length: { until: { type: "cue", cueId: slam } } },
+  );
+}
+
+$("cue-impact").onclick = () => {
+  const m = selectedMarker();
+  if (m?.kind !== "onset") return;
+  addImpact(m);
+  onChartChanged();
+};
+$("cue-fade").onclick = () => {
+  const m = selectedMarker();
+  if (!m) return;
+  chart!.cues.push({ id: nextId("fade"), kind: "fade", at: { type: m.kind, markerId: m.id }, length: { beats: 4 }, data: { from: 0, to: 1 } });
+  onChartChanged();
+};
+$("cue-flash").onclick = () => {
+  chart!.cues.push({ id: nextId("flash"), kind: "flash", at: { type: "time", time: Math.round(clock.heard() * 1000) / 1000 } });
+  onChartChanged();
+};
+$("cue-example").onclick = () => {
+  if (!chart) return;
+  chart.cues = [];
+  // Impacts on the mid-band (snare-like) onsets nearest 12.384 s and a few later, warnings two beats earlier.
+  const snares = chart.onsets.filter((o) => o.band === "mid");
+  const picks = [12.384, 15.2, 18.0, 21.0].map((t) => nearestMarker(snares, t, 1)).filter((m): m is Marker => !!m);
+  for (const m of new Set(picks)) addImpact(m);
+  // A standalone lighting sequence: fade up over 4 beats from a beat, then fade down.
+  const beat = nearestMarker(chart.beats, 4.0, 2);
+  if (beat) {
+    const up = nextId("fade");
+    chart.cues.push({ id: up, kind: "fade", at: { type: "beat", markerId: beat.id }, length: { beats: 4 }, data: { from: 0, to: 1 } });
+    chart.cues.push({ id: nextId("fade"), kind: "fade", at: { type: "cue", cueId: up, edge: "end" }, offsetBeats: 4, length: { beats: 4 }, data: { from: 1, to: 0.15 } });
+  }
+  onChartChanged();
+};
+
+$("export").onclick = () => {
+  if (!chart) return;
+  const blob = new Blob([serializeChart(chart)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${chart.recording.name.replace(/\.[^.]+$/, "")}.chart.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$<HTMLInputElement>("import").onchange = async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (!f) return;
+  try {
+    const imported = parseChart(await f.text());
+    if (track) {
+      const m = matchRecording(imported.recording, track.recording);
+      if (!m.ok && !confirm(`${m.reason}. Load the chart anyway?`)) return;
+    }
+    chart = imported;
+    onChartChanged();
+  } catch (err) {
+    alert(`Could not import chart: ${(err as Error).message}`);
+  }
+};
+
+// ---------- Sounds (audition + cue one-shots) ----------
+function rebuildSounds(): void {
+  if (!chart || !compiled) return sounds.setSounds([]);
+  const list: ScheduledSound[] = [];
+  if ($<HTMLInputElement>("aud-beats").checked) for (const b of chart.beats) list.push({ time: b.time, play: (w) => scheduleClick(ctx, w, { frequency: 1600, gain: 0.35 }) });
+  if ($<HTMLInputElement>("aud-onsets").checked) for (const o of chart.onsets) list.push({ time: o.time, play: (w) => scheduleClick(ctx, w, { frequency: o.band === "low" ? 500 : o.band === "mid" ? 900 : 2400, gain: 0.3 }) });
+  if ($<HTMLInputElement>("aud-cues").checked) {
+    for (const c of compiled.cues) {
+      if (c.kind === "warning") list.push({ time: c.start, play: (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.4, duration: 0.15 }) });
+      if (c.kind === "slam" || c.kind === "flash") list.push({ time: c.start, play: (w) => scheduleClick(ctx, w, { frequency: 140, gain: 0.7, duration: 0.12 }) });
+    }
+  }
+  sounds.setSounds(list);
+  if (clock.isPlaying) sounds.resync(clock.scheduledPosition());
+}
+for (const id of ["aud-beats", "aud-onsets", "aud-cues"]) $(id).onchange = rebuildSounds;
+$<HTMLInputElement>("music-vol").oninput = (e) => (transport.volume = Number((e.target as HTMLInputElement).value));
+transport.volume = 0.8;
+
+// ---------- Transport ----------
+async function togglePlay(): Promise<void> {
+  if (!track) return;
+  if (transport.isPlaying) {
+    transport.pause();
+    sounds.stop();
+  } else {
+    await transport.play();
+    sounds.resync(clock.scheduledPosition());
+    sounds.start();
+  }
+  $("play").textContent = transport.isPlaying ? "Pause (P)" : "Play (P)";
+}
+
+async function seekTo(t: number): Promise<void> {
+  t = Math.max(0, Math.min(t, transport.duration));
+  await transport.seek(t);
+  sounds.resync(t);
+  cuePlayer?.seek(visualSongTime(t, profile));
+  log(`seek → ${fmt(t)} s (active state rebuilt, nothing fired)`);
+}
+transport.on("ended", () => {
+  sounds.stop();
+  $("play").textContent = "Play (P)";
+  if (run) endRun();
+});
+
+$("play").onclick = () => void togglePlay();
+$("rewind").onclick = () => void seekTo(0);
+$("seek-fade").onclick = () => {
+  const f = compiled?.cues.find((c) => c.kind === "fade");
+  if (f) void seekTo((f.start + f.end) / 2);
+};
+$("seek-warn").onclick = () => {
+  const f = compiled?.cues.find((c) => c.judged);
+  if (f) void seekTo(f.start - 1);
+};
+
+const zoom = $<HTMLInputElement>("zoom");
+zoom.oninput = () => ($("zoom-v").textContent = `${zoom.value} s`);
+
+const wave = $<HTMLCanvasElement>("wave");
+wave.addEventListener("pointerdown", (e) => {
+  if (!track) return;
+  const m = waveform.markerAt(e.clientX, e.clientY);
+  if (m) {
+    selectedId = m.id;
+    updateSelectionButtons();
+  } else {
+    selectedId = null;
+    updateSelectionButtons();
+    void seekTo(waveform.timeAtX(e.clientX));
+  }
+});
+
+function updateSelectionButtons(): void {
+  const m = selectedMarker();
+  $<HTMLButtonElement>("cue-impact").disabled = m?.kind !== "onset";
+  $<HTMLButtonElement>("cue-fade").disabled = !m;
+  const uses = m && chart ? chart.cues.filter((c) => (c.at.type === "onset" || c.at.type === "beat") && c.at.markerId === m.id).map((c) => c.id) : [];
+  $("selection").textContent = m
+    ? `Selected ${m.kind} ${m.id} at ${fmt(m.time)} s · ${m.origin}${m.band ? ` · ${m.band} band` : ""} · strength ${m.strength.toFixed(2)}${uses.length ? ` · cues: ${uses.join(", ")}` : ""}`
+    : "No marker selected.";
+}
+
+function editMarkers(fn: (ms: Marker[]) => Marker[], kind: "beat" | "onset"): void {
+  if (!chart) return;
+  try {
+    if (kind === "beat") chart.beats = fn(chart.beats);
+    else chart.onsets = fn(chart.onsets);
+  } catch (err) {
+    log(`edit refused: ${(err as Error).message}`);
+  }
+  onChartChanged();
+}
+
+// ---------- Calibration ----------
+const inOff = $<HTMLInputElement>("in-off");
+const visOff = $<HTMLInputElement>("vis-off");
+function showProfile(): void {
+  inOff.value = String(profile.inputOffsetMs);
+  visOff.value = String(profile.visualOffsetMs);
+  $("in-off-v").textContent = `${profile.inputOffsetMs} ms`;
+  $("vis-off-v").textContent = `${profile.visualOffsetMs} ms`;
+  $<HTMLInputElement>("setup").value = profile.setupId;
+  $("cal-status").textContent = profile.updatedAt.startsWith("1970") ? "Not saved yet for this setup." : `Saved ${new Date(profile.updatedAt).toLocaleString()}`;
+}
+inOff.oninput = () => {
+  profile = { ...profile, inputOffsetMs: Number(inOff.value) };
+  $("in-off-v").textContent = `${profile.inputOffsetMs} ms`;
+};
+visOff.oninput = () => {
+  profile = { ...profile, visualOffsetMs: Number(visOff.value) };
+  $("vis-off-v").textContent = `${profile.visualOffsetMs} ms`;
+};
+$<HTMLInputElement>("setup").onchange = (e) => {
+  const id = (e.target as HTMLInputElement).value.trim() || "default";
+  store.activeSetup = id;
+  profile = store.load(id);
+  showProfile();
+};
+$("cal-save").onclick = () => {
+  profile = store.save(profile);
+  store.activeSetup = profile.setupId;
+  showProfile();
+};
+showProfile();
+
+// The calibration runs on its own transport (no music) so it never disturbs the track.
+const calTransport = new Transport(ctx);
+const calClock = calTransport.clock;
+const calSounds = new SoundScheduler(calClock);
+let tapTest: TapTest | null = null;
+let visualLoop: number[] | null = null;
+let calEndTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function startCalibration(kind: "tap" | "visual"): Promise<void> {
+  if (transport.isPlaying) await togglePlay();
+  stopCalibration();
+  const bpm = 100;
+  const clicks = clickTrack(bpm, kind === "tap" ? 16 : 400, 1);
+  calSounds.setSounds(clicks.map((t) => ({ time: t, play: (w) => scheduleClick(ctx, w, { frequency: 1200, gain: 0.6 }) })));
+  calClock.stop(0);
+  await calTransport.play(0);
+  calSounds.resync(0);
+  calSounds.start();
+  if (kind === "tap") {
+    tapTest = new TapTest(calClock, clicks, bpm);
+    $("tap-result").textContent = "Tap Space on each click…";
+    calEndTimer = setTimeout(finishTapTest, (clicks[clicks.length - 1]! + 0.8) * 1000 + 100);
+  } else {
+    visualLoop = clicks;
+    $("tap-result").textContent = "Adjust the visual offset until the flash lands with the click.";
+  }
+  $<HTMLButtonElement>("cal-stop").disabled = false;
+}
+
+function finishTapTest(): void {
+  if (!tapTest) return;
+  const a = tapTest.analyze();
+  const rec = tapTest.record();
+  profile = { ...profile, lastTapTest: rec };
+  const errs = a.pairs.map((p) => `${p.rejected ? "(" : ""}${p.errorMs.toFixed(0)}${p.rejected ? ")" : ""}`).join(" ");
+  $("tap-result").innerHTML =
+    `taps ${a.pairs.length} · used ${a.used} · median <b>${a.medianMs.toFixed(1)} ms</b> · mean ${a.meanMs.toFixed(1)} · sd ${a.stdMs.toFixed(1)} · ${a.quality}<br>` +
+    `errors (ms, rejected in brackets): ${errs || "none"}<br>`;
+  const apply = document.createElement("button");
+  apply.textContent = `Use ${a.suggestedInputOffsetMs} ms as input offset`;
+  apply.disabled = a.used < 4;
+  apply.onclick = () => {
+    profile = { ...profile, inputOffsetMs: Math.max(-200, Math.min(200, a.suggestedInputOffsetMs)) };
+    showProfile();
+  };
+  $("tap-result").append(apply);
+  tapTest = null;
+  stopCalibration(false);
+}
+
+function stopCalibration(clearText = true): void {
+  if (calEndTimer) clearTimeout(calEndTimer);
+  calEndTimer = null;
+  calSounds.stop();
+  calTransport.pause();
+  visualLoop = null;
+  if (tapTest && clearText) {
+    tapTest = null;
+    $("tap-result").textContent = "Tap test cancelled.";
+  }
+  $<HTMLButtonElement>("cal-stop").disabled = true;
+  $("flashbox").classList.remove("on");
+}
+$("tap-start").onclick = () => void startCalibration("tap");
+$("visual-check").onclick = () => void startCalibration("visual");
+$("cal-stop").onclick = () => (tapTest ? finishTapTest() : stopCalibration());
+
+// ---------- Judgement run ----------
+async function startRun(): Promise<void> {
+  if (!compiled || !track) return;
+  const targets = compiled.cues.filter((c) => c.judged).map((c) => ({ id: c.id, time: c.start }));
+  if (!targets.length) {
+    alert("Add at least one judged impact cue first (section 3).");
+    return;
+  }
+  if (!compiled.ok) {
+    alert("Fix the chart errors before a scored run.");
+    return;
+  }
+  stopCalibration();
+  if (transport.isPlaying) await togglePlay();
+  // Lead-in: start 2 s before the first warning, at least at 0.
+  const firstWarn = Math.min(...compiled.cues.map((c) => c.start));
+  await transport.seek(Math.max(0, firstWarn - 2));
+  run = { session: new JudgementSession(targets, profile), targets, startMs: performance.now() };
+  await togglePlay();
+  $("judge-table").querySelector("tbody")!.innerHTML = "";
+  $("feedback").textContent = "";
+  $<HTMLButtonElement>("run-start").disabled = true;
+  $<HTMLButtonElement>("run-stop").disabled = false;
+  log(`run started · calibration locked: input ${run.session.calibration.inputOffsetMs} ms, visual ${run.session.calibration.visualOffsetMs} ms`);
+}
+
+function endRun(): void {
+  if (!run) return;
+  const endMs = performance.now();
+  run.session.advance(clock.heard() + 10);
+  renderJudgements(run.session.judgements());
+  const inputs = [...run.session.inputs()];
+  // Song time heard at a timestamp is affine during one run: heard = ms/1000 + k.
+  const ks = inputs.map((i) => i.heard - i.timestamp / 1000).sort((a, b) => a - b);
+  const k = ks.length ? ks[ks.length >> 1]! : clock.heardAt(endMs) - endMs / 1000;
+  lastRun = { targets: run.targets, inputs, startMs: run.startMs, endMs, k, cal: { ...run.session.calibration } };
+  run = null;
+  if (transport.isPlaying) void togglePlay();
+  $<HTMLButtonElement>("run-start").disabled = false;
+  $<HTMLButtonElement>("run-stop").disabled = true;
+  $<HTMLButtonElement>("replay").disabled = !inputs.length;
+}
+$("run-start").onclick = () => void startRun();
+$("run-stop").onclick = endRun;
+
+function renderJudgements(js: Judgement[]): void {
+  const body = $("judge-table").querySelector("tbody")!;
+  body.innerHTML = "";
+  for (const j of js) {
+    const raw = run?.session.inputs().find((i) => i.id === j.inputId) ?? lastRun?.inputs.find((i) => i.id === j.inputId);
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${j.targetId}</td><td>${fmt(j.targetTime)}</td><td class="v-${j.verdict}">${j.verdict}</td><td>${Number.isNaN(j.errorMs) ? "—" : j.errorMs.toFixed(1)}</td><td>${raw ? fmt(raw.heard) : "—"}</td>`;
+    body.append(tr);
+  }
+}
+
+function showFeedback(j: Judgement): void {
+  const el = $("feedback");
+  el.className = `feedback v-${j.verdict}`;
+  el.textContent = j.verdict === "miss" ? "MISS" : `${j.verdict.toUpperCase()}  ${j.errorMs > 0 ? "+" : ""}${j.errorMs.toFixed(0)} ms`;
+}
+
+$("replay").onclick = () => {
+  if (!lastRun) return;
+  const { targets, inputs, k, cal } = lastRun;
+  const heardAt = (ms: number) => ms / 1000 + k;
+  const from = Math.min(lastRun.startMs, ...inputs.map((i) => i.timestamp)) - 100;
+  const to = lastRun.endMs + 500;
+  const dur = Number($<HTMLInputElement>("replay-ms").value);
+  // Put the hitch just before the first input that hit a target, so that input is delivered late.
+  const hitIds = new Set(replayWithFrames(targets, inputs, makeFrames(from, to), heardAt, cal).map((j) => j.inputId));
+  const key = inputs.find((i) => hitIds.has(i.id)) ?? inputs[0]!;
+  const atMs = key.timestamp - 30;
+  const smooth = makeFrames(from, to);
+  const hitched = makeFrames(from, to, { hitch: { atMs, durationMs: dur } });
+  const a = replayWithFrames(targets, inputs, smooth, heardAt, cal);
+  const b = replayWithFrames(targets, inputs, hitched, heardAt, cal);
+  const c = judgeAtFrameTime(targets, inputs, hitched, heardAt, cal);
+  const body = $("replay-table").querySelector("tbody")!;
+  body.innerHTML = "";
+  const cell = (j: Judgement | undefined) => (j ? `<span class="v-${j.verdict}">${j.verdict}</span> ${Number.isNaN(j.errorMs) ? "" : j.errorMs.toFixed(1)}` : "—");
+  let same = 0;
+  let changed = 0;
+  let maxShift = 0;
+  for (let i = 0; i < a.length; i++) {
+    const ja = a[i]!;
+    const jb = b.find((x) => x.targetId === ja.targetId);
+    const jc = c.find((x) => x.targetId === ja.targetId);
+    if (jb && jb.verdict === ja.verdict && (jb.errorMs === ja.errorMs || (Number.isNaN(jb.errorMs) && Number.isNaN(ja.errorMs)))) same++;
+    if (jc && jc.verdict !== ja.verdict) changed++;
+    if (jc && Number.isFinite(jc.errorMs - ja.errorMs)) maxShift = Math.max(maxShift, Math.abs(jc.errorMs - ja.errorMs));
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${ja.targetId}</td><td>${cell(ja)}</td><td>${cell(jb)}</td><td class="${jc && jc.verdict !== ja.verdict ? "diff" : ""}">${cell(jc)}</td>`;
+    body.append(tr);
+  }
+  $("replay-summary").innerHTML = `Same ${inputs.length} timestamped inputs, ${dur} ms hitch starting 30 ms before the input for ${hitIds.size ? "the first hit" : "the first press"} (song ${fmt(heardAt(atMs), 2)} s). ` +
+    `Timestamped judgement: <b>${same}/${a.length} identical</b>. Frame-time judgement: <b>${changed} verdict${changed === 1 ? "" : "s"} changed</b>, errors shifted by up to <b>${maxShift.toFixed(1)} ms</b>.`;
+};
+
+// ---------- Keyboard ----------
+const HIT_KEYS = new Set(["Space", "KeyJ", "KeyF"]);
+window.addEventListener("keydown", (e) => {
+  if ((e.target as HTMLElement).tagName === "INPUT" && (e.target as HTMLInputElement).type !== "range" && (e.target as HTMLInputElement).type !== "checkbox") return;
+  if (HIT_KEYS.has(e.code)) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (tapTest) return tapTest.tap(e.timeStamp);
+    if (run) {
+      run.session.record(e.code, e.timeStamp, clock.heardAt(e.timeStamp));
+      return;
+    }
+  }
+  if (e.repeat && !e.code.startsWith("Arrow")) return;
+  const m = selectedMarker();
+  switch (e.code) {
+    case "KeyP":
+      void togglePlay();
+      break;
+    case "KeyH": {
+      const ms = Number($<HTMLInputElement>("hitch-ms").value);
+      const until = performance.now() + ms;
+      log(`simulated ${ms} ms render hitch (main thread blocked)`);
+      while (performance.now() < until) {
+        /* block the main thread like a long frame */
+      }
+      break;
+    }
+    case "KeyB":
+    case "KeyO": {
+      const kind = e.code === "KeyB" ? "beat" : "onset";
+      const t = Math.round(clock.heard() * 1000) / 1000;
+      editMarkers((ms) => addMarker(ms, kind, t), kind);
+      break;
+    }
+    case "ArrowLeft":
+    case "ArrowRight":
+      if (!m) return;
+      e.preventDefault();
+      editMarkers((ms) => moveMarker(ms, m.id, Math.round((m.time + (e.code === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 0.01 : 0.001)) * 1e6) / 1e6), m.kind);
+      updateSelectionButtons();
+      break;
+    case "Delete":
+    case "Backspace":
+      if (!m) return;
+      editMarkers((ms) => removeMarker(ms, m.id), m.kind);
+      selectedId = null;
+      updateSelectionButtons();
+      break;
+    case "KeyS":
+      if (!m || !chart) return;
+      {
+        const o = nearestMarker(chart.onsets, m.time, 0.08, (x) => x.id !== m.id);
+        if (o) editMarkers((ms) => moveMarker(ms, m.id, o.time), m.kind);
+        updateSelectionButtons();
+      }
+      break;
+  }
+});
+
+// ---------- Log ----------
+function log(msg: string): void {
+  const li = document.createElement("li");
+  li.textContent = msg;
+  const ol = $("log");
+  ol.prepend(li);
+  while (ol.children.length > 60) ol.lastChild!.remove();
+}
+
+// ---------- Frame loop ----------
+function frame(): void {
+  clock.mapper.sample();
+  calClock.mapper.sample();
+  const heard = clock.heard();
+  const visual = visualSongTime(heard, run ? run.session.calibration : profile);
+
+  // Judgement: driven by timestamps, advanced by the frame only to close miss windows.
+  if (run) {
+    const u = run.session.advance(heard);
+    for (const j of [...u.added, ...u.revised]) {
+      showFeedback(j);
+      log(`${u.revised.includes(j) ? "revised" : "judged"} ${j.targetId}: ${j.verdict}${Number.isNaN(j.errorMs) ? "" : ` ${j.errorMs.toFixed(1)} ms`}`);
+    }
+    if (u.added.length || u.revised.length) renderJudgements(run.session.judgements());
+    const lastTarget = run.targets[run.targets.length - 1]!;
+    if (heard > lastTarget.time + 1.5) endRun();
+  }
+
+  // One-shot visual events.
+  if (cuePlayer && transport.isPlaying) {
+    const u = cuePlayer.update(visual);
+    for (const ev of u.fired) if (ev.type === "start") log(`fired ${ev.cue.kind} ${ev.cue.id} @ ${fmt(ev.time)} s`);
+  }
+
+  // Calibration visual check: flash for 80 ms after each click, at the visual song time.
+  if (visualLoop || tapTest) {
+    const vt = visualSongTime(calClock.heard(), profile);
+    const clicks = visualLoop ?? tapTest!.clicks;
+    const on = clicks.some((c) => vt >= c && vt < c + 0.08);
+    $("flashbox").classList.toggle("on", on);
+  }
+
+  if (track && chart) {
+    const span = Number(zoom.value);
+    if (transport.isPlaying && (heard > viewStart + span * 0.85 || heard < viewStart)) viewStart = Math.max(0, heard - span * 0.15);
+    if (!transport.isPlaying && (heard < viewStart || heard > viewStart + span)) viewStart = Math.max(0, heard - span * 0.5);
+    waveform.draw({
+      start: viewStart,
+      end: viewStart + span,
+      playhead: heard,
+      beats: chart.beats,
+      onsets: chart.onsets,
+      cues: compiled?.cues ?? [],
+      selectedId,
+      truthBeats: track.truth?.beats,
+    });
+    $("time").textContent = `${fmt(heard)} s`;
+    $("bpm").textContent = compiled?.grid ? `${compiled.grid.bpmAt(heard).toFixed(1)} BPM · beat ${compiled.grid.beatAt(heard).toFixed(2)}` : "";
+    const active = timeline?.activeAt(visual) ?? [];
+    $("active").textContent = active.length ? active.map((a) => `${a.cue.id} (${a.cue.kind}) ${(a.progress * 100).toFixed(0)}%`).join(" · ") : "No active cues.";
+  }
+  drawStage($<HTMLCanvasElement>("stage"), timeline, visual);
+  renderDiag();
+  requestAnimationFrame(frame);
+}
+
+let diagAt = 0;
+function renderDiag(): void {
+  const now = performance.now();
+  if (now - diagAt < 500) return;
+  diagAt = now;
+  const delay = clock.mapper.offset() !== null ? clock.mapper.outputDelay() * 1000 : NaN;
+  $("diag").textContent =
+    `audio ${ctx.state} · ${ctx.sampleRate} Hz · clock ${clock.mapper.source} · output delay ${fmt(delay, 1)} ms · base ${fmt(ctx.baseLatency * 1000, 1)} ms · output ${fmt((ctx.outputLatency ?? NaN) * 1000, 1)} ms · ` +
+    `isolated ${crossOriginIsolated ? "yes" : "no"} · setup "${profile.setupId}" in ${profile.inputOffsetMs} / vis ${profile.visualOffsetMs} ms`;
+}
+
+requestAnimationFrame(frame);
