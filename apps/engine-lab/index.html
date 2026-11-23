@@ -79,7 +79,8 @@
 
         <section class="card" id="preview-card">
           <h2>4 · Cue preview (lighting)</h2>
-          <canvas id="stage" height="200"></canvas>
+          <canvas id="stage" height="300"></canvas>
+          <label class="slider" title="How far ahead judged cues appear in the lane">Approach lead <input id="lead" type="range" min="1" max="8" step="0.5" value="4" /> <span id="lead-v" class="mono">4 beats</span></label>
           <div class="row wrap">
             <button id="seek-fade" disabled>Seek to middle of first fade</button>
             <button id="seek-warn" disabled>Seek 1 s before first impact</button>

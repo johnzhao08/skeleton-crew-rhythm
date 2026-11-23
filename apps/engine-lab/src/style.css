@@ -52,7 +52,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .file { border: 1px dashed var(--line); padding: 5px 10px; border-radius: 6px; cursor: pointer; }
 .file input { display: none; }
 #wave { height: 220px; }
-#stage { height: 200px; }
+#stage { height: 300px; }
 canvas { width: 100%; display: block; border-radius: 6px; background: var(--bg); cursor: crosshair; }
 table { width: 100%; border-collapse: collapse; margin: 8px 0; font: 12px ui-monospace, Menlo, monospace; }
 th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
