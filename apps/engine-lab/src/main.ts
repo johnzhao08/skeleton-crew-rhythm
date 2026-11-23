@@ -32,6 +32,8 @@ import {
   type CompiledChart,
   type Cue,
   type Judgement,
+  type CompiledCue,
+  inputSongTime,
   type Marker,
   type RawInput,
   type RecordingRef,
@@ -66,6 +68,7 @@ let analysis: AnalysisResult | null = null;
 let chart: Chart | null = null;
 let compiled: CompiledChart | null = null;
 let timeline: CueTimeline | null = null;
+let judgedCues: CompiledCue[] = [];
 let cuePlayer: CuePlayer | null = null;
 let selectedId: string | null = null;
 let profile: CalibrationProfile = store.load(store.activeSetup);
@@ -77,6 +80,14 @@ interface Run {
   startMs: number;
 }
 let run: Run | null = null;
+/** Judgements and presses shown in the approach lane: the current run, or the last one for review. */
+let laneRun: { judgements: Map<string, Judgement>; presses: number[] } | null = null;
+function laneState(session: JudgementSession): NonNullable<typeof laneRun> {
+  return {
+    judgements: new Map(session.judgements().map((j) => [j.targetId, j])),
+    presses: session.inputs().map((i) => inputSongTime(i.heard, session.calibration)),
+  };
+}
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; k: number; cal: { inputOffsetMs: number; visualOffsetMs: number } } | null = null;
 
 // ---------- Loading ----------
@@ -132,11 +143,13 @@ function onChartChanged(): void {
   if (!chart) return;
   compiled = compileChart(chart);
   timeline = new CueTimeline(compiled.cues);
+  judgedCues = compiled.cues.filter((c) => c.judged);
   cuePlayer = new CuePlayer(timeline);
   cuePlayer.seek(clock.heard());
   renderCueTable();
   renderIssues();
   rebuildSounds();
+  laneRun = null;
   const firstFade = compiled.cues.find((c) => c.kind === "fade");
   const firstImpact = compiled.cues.find((c) => c.judged);
   $<HTMLButtonElement>("seek-fade").disabled = !firstFade;
@@ -499,9 +512,13 @@ async function startRun(): Promise<void> {
   }
   stopCalibration();
   if (transport.isPlaying) await togglePlay();
-  // Lead-in: start 2 s before the first warning, at least at 0.
+  // Lead-in: start 2 s before the first cue, at least at 0.
+  // Also leave room for the first approach note to travel the whole lane.
   const firstWarn = Math.min(...compiled.cues.map((c) => c.start));
-  await transport.seek(Math.max(0, firstWarn - 2));
+  const lead = Number($<HTMLInputElement>("lead").value);
+  const firstNote = targets.reduce((a, b) => Math.min(a, b.time), Infinity);
+  const noteLead = compiled.grid ? compiled.grid.timeAt(compiled.grid.beatAt(firstNote) - lead) : firstNote - lead * 0.5;
+  await transport.seek(Math.max(0, Math.min(firstWarn - 2, noteLead - 0.2)));
   run = { session: new JudgementSession(targets, profile), targets, startMs: performance.now() };
   await togglePlay();
   $("judge-table").querySelector("tbody")!.innerHTML = "";
@@ -516,6 +533,7 @@ function endRun(): void {
   const endMs = performance.now();
   run.session.advance(clock.heard() + 10);
   renderJudgements(run.session.judgements());
+  laneRun = laneState(run.session);
   const inputs = [...run.session.inputs()];
   // Song time heard at a timestamp is affine during one run: heard = ms/1000 + k.
   const ks = inputs.map((i) => i.heard - i.timestamp / 1000).sort((a, b) => a - b);
@@ -653,6 +671,8 @@ function log(msg: string): void {
   while (ol.children.length > 60) ol.lastChild!.remove();
 }
 
+$("lead").oninput = () => ($("lead-v").textContent = `${$<HTMLInputElement>("lead").value} beats`);
+
 // ---------- Frame loop ----------
 function frame(): void {
   clock.mapper.sample();
@@ -705,7 +725,14 @@ function frame(): void {
     const active = timeline?.activeAt(visual) ?? [];
     $("active").textContent = active.length ? active.map((a) => `${a.cue.id} (${a.cue.kind}) ${(a.progress * 100).toFixed(0)}%`).join(" · ") : "No active cues.";
   }
-  drawStage($<HTMLCanvasElement>("stage"), timeline, visual);
+  if (run) laneRun = laneState(run.session);
+  drawStage($<HTMLCanvasElement>("stage"), timeline, visual, compiled ? {
+    targets: judgedCues,
+    grid: compiled.grid,
+    leadBeats: Number($<HTMLInputElement>("lead").value),
+    judgements: laneRun?.judgements,
+    presses: laneRun?.presses,
+  } : undefined);
   renderDiag();
   requestAnimationFrame(frame);
 }
