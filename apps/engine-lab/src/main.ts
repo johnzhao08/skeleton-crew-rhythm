@@ -82,6 +82,12 @@ interface Run {
 let run: Run | null = null;
 /** Judgements and presses shown in the approach lane: the current run, or the last one for review. */
 let laneRun: { judgements: Map<string, Judgement>; presses: number[] } | null = null;
+function laneState(session: JudgementSession): NonNullable<typeof laneRun> {
+  return {
+    judgements: new Map(session.judgements().map((j) => [j.targetId, j])),
+    presses: session.inputs().map((i) => inputSongTime(i.heard, session.calibration)),
+  };
+}
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; k: number; cal: { inputOffsetMs: number; visualOffsetMs: number } } | null = null;
 
 // ---------- Loading ----------
@@ -527,6 +533,7 @@ function endRun(): void {
   const endMs = performance.now();
   run.session.advance(clock.heard() + 10);
   renderJudgements(run.session.judgements());
+  laneRun = laneState(run.session);
   const inputs = [...run.session.inputs()];
   // Song time heard at a timestamp is affine during one run: heard = ms/1000 + k.
   const ks = inputs.map((i) => i.heard - i.timestamp / 1000).sort((a, b) => a - b);
@@ -718,13 +725,7 @@ function frame(): void {
     const active = timeline?.activeAt(visual) ?? [];
     $("active").textContent = active.length ? active.map((a) => `${a.cue.id} (${a.cue.kind}) ${(a.progress * 100).toFixed(0)}%`).join(" · ") : "No active cues.";
   }
-  if (run) {
-    const cal = run.session.calibration;
-    laneRun = {
-      judgements: new Map(run.session.judgements().map((j) => [j.targetId, j])),
-      presses: run.session.inputs().map((i) => inputSongTime(i.heard, cal)),
-    };
-  }
+  if (run) laneRun = laneState(run.session);
   drawStage($<HTMLCanvasElement>("stage"), timeline, visual, compiled ? {
     targets: judgedCues,
     grid: compiled.grid,
