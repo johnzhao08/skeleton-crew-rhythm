@@ -129,7 +129,7 @@ export class CuePlayer {
 
   update(t: number): CueUpdate {
     const maxStep = this.options.maxStep ?? 1;
-    if (this.last === null || t < this.last || t - this.last > maxStep) return this.seek(t);
+    if (this.last === null || t < this.last || t > this.last + maxStep) return this.seek(t);
     if (t === this.last) return { fired: [], active: this.timeline.activeAt(t), seeked: false };
     const fired = this.timeline.edgesBetween(this.last, t, this.fromSeek);
     this.fromSeek = false;
