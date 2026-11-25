@@ -16,7 +16,7 @@ export function createChart(recording: RecordingRef, init: Partial<Omit<Chart, "
 export function serializeChart(chart: Chart): string {
   const round = (x: number) => Math.round(x * 1e6) / 1e6;
   const sortM = <T extends { time: number; id: string }>(ms: T[]) =>
-    [...ms].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id)).map((m) => ({ ...m, time: round(m.time) }));
+    [...ms].sort((a, b) => a.time - b.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((m) => ({ ...m, time: round(m.time) }));
   const out: Chart = {
     format: chart.format,
     version: chart.version,
@@ -30,9 +30,15 @@ export function serializeChart(chart: Chart): string {
 }
 
 export function parseChart(json: string): Chart {
-  const data = JSON.parse(json) as Partial<Chart>;
-  if (data.format !== CHART_FORMAT) throw new Error("Not a skeleton-crew chart file");
+  const data = JSON.parse(json) as Partial<Chart> | null;
+  if (data?.format !== CHART_FORMAT) throw new Error("Not a skeleton-crew chart file");
   if (data.version !== CHART_VERSION) throw new Error(`Unsupported chart version ${String(data.version)}`);
+  const rec: unknown = data.recording;
+  if (typeof rec !== "object" || rec === null || Array.isArray(rec)) throw new Error("Chart has no recording reference");
+  // Per-item problems are left to compileChart, which reports them as issues.
+  for (const key of ["beats", "onsets", "cues"] as const) {
+    if (key in data && !Array.isArray(data[key])) throw new Error(`Chart ${key} must be an array`);
+  }
   return {
     format: CHART_FORMAT,
     version: CHART_VERSION,
