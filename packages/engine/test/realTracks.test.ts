@@ -53,8 +53,12 @@ describe.skipIf(spec === "")("real tracks (SC_TRACKS)", () => {
       const p5 = beatBpm.length > 0 ? percentile(beatBpm, 0.05) : NaN;
       const p95 = beatBpm.length > 0 ? percentile(beatBpm, 0.95) : NaN;
 
-      const tempoMin = Math.min(...result.tempo.bpm);
-      const tempoMax = Math.max(...result.tempo.bpm);
+      let tempoMin = Infinity;
+      let tempoMax = -Infinity;
+      for (const v of result.tempo.bpm) {
+        if (v < tempoMin) tempoMin = v;
+        if (v > tempoMax) tempoMax = v;
+      }
 
       console.info(
         `${path}: expected ${expected} | beats ${beatTimes.length} | steady-match share ${(share * 100).toFixed(1)}% ` +
