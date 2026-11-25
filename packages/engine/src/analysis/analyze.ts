@@ -56,9 +56,12 @@ export function analyzeRecording(
           return o ? { ...b, time: o.time } : b;
         })
       : beats;
-  // Snapping must keep beats strictly increasing.
+  // Snapping must keep beats strictly increasing and inside [0, duration).
   const clean: Marker[] = [];
-  for (const b of snapped) if (!clean.length || b.time > clean[clean.length - 1]!.time) clean.push(b);
+  for (const b of snapped) {
+    if (b.time < 0 || b.time >= duration) continue;
+    if (!clean.length || b.time > clean[clean.length - 1]!.time) clean.push(b);
+  }
   // Snapped beats may move past the edges of their free segment.
   const segments = tempo.segments.map((s, i) => {
     if (s.steady) return s;

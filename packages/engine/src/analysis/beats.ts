@@ -23,6 +23,11 @@ export interface BeatTrackOptions {
   minSalience?: number;
   /** Low-band ACF at half the global lag over ACF at the global lag above which the double tempo is used. */
   doubleTempoRatio?: number;
+  /**
+   * Minimum low-band periodicity at the global lag (ACF over lag-0 ACF of the standardized
+   * low band) before the double-tempo ratio is trusted. A quiet, unrhythmic low band falls below it.
+   */
+  doubleTempoMinLowSalience?: number;
 }
 
 export interface TempoSegment {
@@ -116,8 +121,16 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   if (half >= lagMin && half <= lagMax) {
     const low = standardize(sf.bands[0]);
     const lowAcf = autocorrelation(low, 0, n, Math.ceil(globalLag) + 1);
+    let low0 = 0;
+    for (const v of low) low0 += v * v;
+    low0 /= n;
     const atLag = acfAt(lowAcf, globalLag);
-    if (atLag > 0 && acfAt(lowAcf, half) / atLag >= (options.doubleTempoRatio ?? 0.75)) globalLag = half;
+    const lowSalience = low0 > 0 ? atLag / low0 : 0;
+    if (
+      lowSalience >= (options.doubleTempoMinLowSalience ?? 0.2) &&
+      acfAt(lowAcf, half) / atLag >= (options.doubleTempoRatio ?? 0.75)
+    )
+      globalLag = half;
   }
 
   // 2. Windowed salience over candidate lags around the global tempo.
@@ -298,7 +311,9 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
       for (const o of [onsets[j - 1], onsets[j]]) if (o !== undefined && Math.abs(o - g) < Math.abs(best)) best = o - g;
       if (Math.abs(best) <= 0.03) offsets.push(best);
     }
-    const shift = offsets.length >= 8 ? median(offsets) : 0;
+    // Short segments need fewer matches: half their beats, at least 3, at most 8.
+    const minMatches = Math.min(8, Math.max(3, Math.ceil(0.5 * grid.length)));
+    const shift = offsets.length >= minMatches ? median(offsets) : 0;
     for (const g of grid) out.push({ time: g + shift, seg: si });
     segSteady.push(true);
     segBpm.push(60 / fit.slope);
@@ -308,8 +323,10 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   const minGap = 0.25 * (60 / maxBpm);
   const kept: { time: number; seg: number }[] = [];
   for (const b of out) {
-    if (b.time < 0 || b.time >= duration) continue;
-    if (!kept.length || b.time > kept[kept.length - 1]!.time + minGap) kept.push(b);
+    // Round before the bounds check so rounding cannot push a beat onto duration.
+    const time = Math.round(b.time * 1e6) / 1e6;
+    if (time < 0 || time >= duration) continue;
+    if (!kept.length || time > kept[kept.length - 1]!.time + minGap) kept.push({ time, seg: b.seg });
   }
 
   const strengths = kept.map((b) => localMax(env, Math.min(n - 1, Math.max(0, Math.round(b.time * fr))), 3));
@@ -318,7 +335,7 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   const beats: Marker[] = kept.map((b, i) => ({
     id: `b-${String(i + 1).padStart(4, "0")}`,
     kind: "beat",
-    time: Math.round(b.time * 1e6) / 1e6,
+    time: b.time,
     strength: Math.round(Math.min(1, Math.max(0, strengths[i]! / maxStrength)) * 1e6) / 1e6,
     origin: "detected",
   }));
