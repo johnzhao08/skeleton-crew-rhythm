@@ -21,6 +21,16 @@ export class ChartError extends Error {
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isName = (x: unknown): x is string => typeof x === "string" && x !== "";
 const asList = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+const ORIGINS: readonly unknown[] = ["detected", "manual", "adjusted"];
+
+/** Describe an unchecked value for a message without coercing it. */
+function describe(x: unknown): string {
+  if (typeof x === "string") return JSON.stringify(x);
+  if (typeof x === "number") return `${x}`;
+  if (x === null) return "null";
+  if (Array.isArray(x)) return "an array";
+  return `a value of type ${typeof x}`;
+}
 
 /** Shape check only; a time anchor's value is checked on resolve so it keeps the "anchor" code. */
 function isAnchor(a: unknown): boolean {
@@ -51,6 +61,7 @@ function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reaso
     if (["beats", "seconds", "until"].filter((k) => k in len).length !== 1) return invalid("needs exactly one of length.beats, length.seconds or length.until");
     if ("until" in len && !isAnchor(len.until)) return invalid("has an invalid length.until anchor");
   }
+  if (c.track !== undefined && typeof c.track !== "string") return invalid("has a track that is not a string");
   if (c.judged !== undefined && typeof c.judged !== "boolean") return invalid("has a judged flag that is not a boolean");
   if (c.data !== undefined && !isObject(c.data)) return invalid("has data that is not an object");
   const numbers: Array<[string, boolean, unknown]> = [
@@ -80,19 +91,26 @@ export function compileChart(chart: Chart): CompiledChart {
     err("format", "Chart is not an object");
     return { chart, grid: null, cues: [], byId: new Map(), issues, ok: false };
   }
-  if (chart.format !== CHART_FORMAT) err("format", `Unknown chart format "${String(chart.format)}"`);
-  if (chart.version !== CHART_VERSION) err("version", `Unsupported chart version ${String(chart.version)}`);
-  const duration = chart.recording?.duration;
-  if (!chart.recording || !(duration! > 0)) err("recording", "Chart has no recording reference with a duration");
-  else if (!chart.recording.sha256) warn("recording-hash", "Recording reference has no hash; mismatched audio cannot be detected");
+  if (chart.format !== CHART_FORMAT) err("format", `Unknown chart format ${describe(chart.format)}`);
+  if (chart.version !== CHART_VERSION) err("version", `Unsupported chart version ${describe(chart.version)}`);
+  const recording: unknown = chart.recording;
+  const rawDuration = isObject(recording) ? recording.duration : undefined;
+  const duration = typeof rawDuration === "number" && Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+  if (!isObject(recording) || !duration) err("recording", "Chart has no recording reference with a finite positive duration");
+  else if (!recording.sha256) warn("recording-hash", "Recording reference has no hash; mismatched audio cannot be detected");
 
   // Markers
   const validMarkers = (list: unknown, where: string): Marker[] =>
     asList(list).filter((m, i): m is Marker => {
-      if (isObject(m) && typeof m.id === "string" && typeof m.kind === "string" && Number.isFinite(m.time)) return true;
       const id = isObject(m) && typeof m.id === "string" ? m.id : undefined;
-      err("invalid-marker", `Marker ${id ?? `at ${where}[${i}]`} needs a string id, a kind and a finite time`, id === undefined ? {} : { markerId: id });
-      return false;
+      const fail = (reason: string) => {
+        err("invalid-marker", `Marker ${id ?? `at ${where}[${i}]`} ${reason}`, id === undefined ? {} : { markerId: id });
+        return false;
+      };
+      if (!isObject(m) || id === undefined || typeof m.kind !== "string" || !Number.isFinite(m.time)) return fail("needs a string id, a kind and a finite time");
+      if ("strength" in m && !Number.isFinite(m.strength)) return fail(`has a strength ${describe(m.strength)} that is not a finite number`);
+      if ("origin" in m && !ORIGINS.includes(m.origin)) return fail(`has an origin ${describe(m.origin)} that is not detected, manual or adjusted`);
+      return true;
     });
   const beatMarkers = validMarkers(chart.beats, "beats");
   const onsetMarkers = validMarkers(chart.onsets, "onsets");
