@@ -21,6 +21,9 @@ export interface TapAnalysis {
   quality: "good" | "noisy" | "too-few";
 }
 
+/** Float tolerance (s): an error within this of a window edge counts as on that edge. */
+const EDGE_TOLERANCE = 1e-9;
+
 /** Evenly spaced click times. */
 export function clickTrack(bpm: number, count: number, start = 1): number[] {
   return Array.from({ length: count }, (_, i) => start + (i * 60) / bpm);
@@ -34,7 +37,9 @@ export function clickTrack(bpm: number, count: number, start = 1): number[] {
  * ever make taps late: with a symmetric half-beat window, a bias larger than
  * half a beat would pair each tap with the next click and report a large
  * early error instead. Each click takes at most one tap (the first); taps in
- * no window are ignored. The first `discardFirst` pairs are dropped as
+ * no window are ignored. Both edges allow 1 ns of float error, so an error of
+ * -earlyLimit stays with its click and interval - earlyLimit moves to the
+ * next click. The first `discardFirst` pairs are dropped as
  * warm-up, and outliers beyond 3 scaled MADs (at least 40 ms) from the median
  * are rejected.
  */
@@ -49,7 +54,9 @@ export function analyzeTaps(
   const usedClicks = new Set<number>();
   const pairs: TapPair[] = [];
   for (const tap of [...taps].sort((a, b) => a - b)) {
-    const match = sortedClicks.findIndex((click) => tap - click >= -earlyLimit && tap - click < interval - earlyLimit);
+    const match = sortedClicks.findIndex(
+      (click) => tap - click >= -earlyLimit - EDGE_TOLERANCE && tap - click < interval - earlyLimit - EDGE_TOLERANCE,
+    );
     if (match < 0 || usedClicks.has(match)) continue;
     usedClicks.add(match);
     pairs.push({ click: sortedClicks[match]!, tap, errorMs: (tap - sortedClicks[match]!) * 1000, rejected: false });
