@@ -412,3 +412,140 @@ describe("tie ordering uses code-unit string order", () => {
     expect(out.beats.map((x) => x.id)).toEqual(["B", "a"]);
   });
 });
+
+describe("compileChart validates the chart header and recording", () => {
+  // Objects whose valueOf and toString are not functions cannot be coerced to a string or a number.
+  const uncoercible = `{"format":{"valueOf":1,"toString":1},"version":{"toString":1},"recording":{"name":"x","sha256":"","byteLength":1,"duration":{"valueOf":1}},"beats":[],"onsets":[],"cues":[]}`;
+
+  test("format, version and recording.duration that cannot be coerced give errors and no throw", () => {
+    const chart = JSON.parse(uncoercible) as Chart;
+    let result!: ReturnType<typeof compileChart>;
+    expect(() => {
+      result = compileChart(chart);
+    }).not.toThrow();
+    expect(result.ok).toBe(false);
+    const codes = result.issues.filter((i) => i.severity === "error").map((i) => i.code);
+    expect(codes).toEqual(expect.arrayContaining(["format", "version", "recording"]));
+  });
+
+  test("a recording duration given as a string is a recording error", () => {
+    const chart = fromJson(bossChart());
+    (chart.recording as unknown as Record<string, unknown>).duration = "30";
+    const c = compileChart(chart);
+    expect(c.ok).toBe(false);
+    expect(c.issues.some((i) => i.severity === "error" && i.code === "recording")).toBe(true);
+  });
+
+  test("a valid header and recording raise none of these errors", () => {
+    const codes = errorsOf(fromJson(bossChart())).map((i) => i.code);
+    expect(codes).not.toContain("format");
+    expect(codes).not.toContain("version");
+    expect(codes).not.toContain("recording");
+  });
+});
+
+describe("compileChart validates cue track", () => {
+  test.each([
+    ["an object", {}],
+    ["a number", 5],
+    ["an array", ["t"]],
+    ["a boolean", true],
+  ])("a track that is %s gives invalid-cue and drops the cue", (_name, track) => {
+    const chart = chartWith([goodCue, { id: "bad", kind: "x", track, at: { type: "time", time: 5 } }]);
+    let result!: ReturnType<typeof compileChart>;
+    expect(() => {
+      result = compileChart(chart);
+    }).not.toThrow();
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((i) => i.severity === "error" && i.code === "invalid-cue" && i.cueId === "bad")).toBe(true);
+    expect(result.byId.has("bad")).toBe(false);
+    expect(result.cues.map((q) => q.id)).toEqual(["good"]);
+  });
+
+  test("a string track still compiles and is kept on the compiled cue", () => {
+    const chart = chartWith([{ id: "x", kind: "x", track: "lane-1", at: { type: "time", time: 5 } }]);
+    const c = compileChart(chart);
+    expect(c.ok).toBe(true);
+    expect(c.byId.get("x")!.track).toBe("lane-1");
+  });
+});
+
+describe("compileChart validates marker strength and origin", () => {
+  type Bad = Record<string, unknown>;
+  const snare = { id: "o-snare", kind: "onset", time: 12.384 };
+  const snapped = { id: "snap", kind: "x", at: { type: "onset", markerId: "o-snare" } };
+
+  function withOnset(marker: Bad): Chart {
+    const chart = chartWith([goodCue, snapped]);
+    chart.onsets = [marker as unknown as Marker];
+    return chart;
+  }
+
+  function expectDropped(chart: Chart) {
+    let result!: ReturnType<typeof compileChart>;
+    expect(() => {
+      result = compileChart(chart);
+    }).not.toThrow();
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((i) => i.severity === "error" && i.code === "invalid-marker")).toBe(true);
+    // The marker is excluded, so a cue snapped to it cannot find it.
+    expect(result.issues.some((i) => i.severity === "error" && i.code === "missing-marker" && i.cueId === "snap")).toBe(true);
+    expect(result.byId.has("snap")).toBe(false);
+    expect(result.cues.map((q) => q.id)).toEqual(["good"]);
+  }
+
+  test.each([
+    ["a string", "0.9"],
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["-Infinity", Number.NEGATIVE_INFINITY],
+    ["an object", {}],
+    ["a boolean", true],
+  ])("a strength that is %s is an invalid-marker error and the marker is excluded", (_name, strength) => {
+    expectDropped(withOnset({ ...snare, strength, origin: "detected" }));
+  });
+
+  test.each([
+    ["an unknown string", "auto"],
+    ["an empty string", ""],
+    ["a number", 1],
+    ["an object", {}],
+    ["a differently cased name", "Manual"],
+  ])("an origin that is %s is an invalid-marker error and the marker is excluded", (_name, origin) => {
+    expectDropped(withOnset({ ...snare, strength: 0.9, origin }));
+  });
+
+  test("an invalid strength on a beat marker is an invalid-marker error", () => {
+    const chart = fromJson(bossChart());
+    (chart.beats[3] as unknown as Bad).strength = "loud";
+    const c = compileChart(chart);
+    expect(c.ok).toBe(false);
+    expect(c.issues.some((i) => i.severity === "error" && i.code === "invalid-marker")).toBe(true);
+  });
+
+  test("an invalid origin on a beat marker is an invalid-marker error", () => {
+    const chart = fromJson(bossChart());
+    (chart.beats[3] as unknown as Bad).origin = "guess";
+    const c = compileChart(chart);
+    expect(c.ok).toBe(false);
+    expect(c.issues.some((i) => i.severity === "error" && i.code === "invalid-marker")).toBe(true);
+  });
+
+  test("a marker with no strength and no origin still compiles", () => {
+    const c = compileChart(withOnset({ ...snare }));
+    expect(c.ok).toBe(true);
+    expect(c.byId.get("snap")!.start).toBe(12.384);
+  });
+
+  test("a marker with only a valid strength, or only a valid origin, still compiles", () => {
+    expect(compileChart(withOnset({ ...snare, strength: 0 })).ok).toBe(true);
+    expect(compileChart(withOnset({ ...snare, strength: -1.5 })).ok).toBe(true);
+    expect(compileChart(withOnset({ ...snare, origin: "manual" })).ok).toBe(true);
+  });
+
+  test.each(["detected", "manual", "adjusted"])("origin %s is accepted", (origin) => {
+    const c = compileChart(withOnset({ ...snare, strength: 1, origin }));
+    expect(c.ok).toBe(true);
+    expect(c.byId.get("snap")!.start).toBe(12.384);
+  });
+});
