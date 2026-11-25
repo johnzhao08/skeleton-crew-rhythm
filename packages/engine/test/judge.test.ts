@@ -32,6 +32,69 @@ describe("judgeRun", () => {
   });
 });
 
+describe("judgeRun target choice", () => {
+  const pair = [
+    { id: "a", time: 1.0 },
+    { id: "b", time: 1.12 },
+  ];
+
+  test("an input judges the nearest target, and the earlier target stays open until its window closes", () => {
+    const open = judgeRun(pair, [{ id: 1, time: 1.12 }], 1.15);
+    expect(open.judgements.get("b")!.verdict).toBe("on-time");
+    expect(open.judgements.get("b")!.errorMs).toBeCloseTo(0);
+    expect(open.judgements.has("a")).toBe(false); // a's window is open until 1.15
+    expect(open.strays).toEqual([]);
+    const closed = judgeRun(pair, [{ id: 1, time: 1.12 }], 5);
+    expect(closed.judgements.get("b")!.verdict).toBe("on-time");
+    expect(closed.judgements.get("a")!.verdict).toBe("miss");
+  });
+
+  test("two inputs, one per target, judge both on-time", () => {
+    const { judgements } = judgeRun(pair, [{ id: 1, time: 1.0 }, { id: 2, time: 1.12 }], 5);
+    expect(judgements.get("a")!.verdict).toBe("on-time");
+    expect(judgements.get("b")!.verdict).toBe("on-time");
+    expect(judgements.get("a")!.inputId).toBe(1);
+    expect(judgements.get("b")!.inputId).toBe(2);
+  });
+
+  test("an input equidistant from two targets judges the earlier one", () => {
+    const { judgements } = judgeRun(pair, [{ id: 1, time: 1.06 }], 5);
+    const a = judgements.get("a")!;
+    expect(a.verdict).toBe("late");
+    expect(a.errorMs).toBeCloseTo(60);
+    expect(a.inputId).toBe(1);
+    expect(judgements.get("b")!.verdict).toBe("miss");
+  });
+
+  test("an input nearer to the earlier target judges it", () => {
+    const { judgements } = judgeRun(pair, [{ id: 1, time: 1.05 }], 5);
+    expect(judgements.get("a")!.verdict).toBe("on-time");
+    expect(judgements.get("a")!.inputId).toBe(1);
+    expect(judgements.get("b")!.verdict).toBe("miss");
+  });
+
+  test("targets at the same time are ordered by plain code-unit id order", () => {
+    const same = [
+      { id: "a", time: 1.0 },
+      { id: "B", time: 1.0 },
+    ];
+    const { judgements } = judgeRun(same, [{ id: 1, time: 1.0 }], 5);
+    expect(judgements.get("B")!.verdict).toBe("on-time"); // "B" (66) < "a" (97)
+    expect(judgements.get("B")!.inputId).toBe(1);
+    expect(judgements.get("a")!.verdict).toBe("miss");
+  });
+
+  test("a JudgementSession judges a press at 1.120 as the nearer target b, not a", () => {
+    const s = new JudgementSession(pair, { inputOffsetMs: 0, visualOffsetMs: 0 });
+    s.record("Space", 0, 1.12);
+    s.advance(5);
+    const byId = new Map(s.judgements().map((j) => [j.targetId, j]));
+    expect(byId.get("b")!.verdict).toBe("on-time");
+    expect(byId.get("b")!.inputId).not.toBeNull();
+    expect(byId.get("a")!.verdict).toBe("miss");
+  });
+});
+
 describe("JudgementSession", () => {
   test("calibration shifts input time, never target time, and is locked", () => {
     const cal = { inputOffsetMs: 40, visualOffsetMs: 0 };
@@ -94,6 +157,33 @@ describe("tap calibration", () => {
     expect(a.quality).toBe("good");
   });
 
+  test("measures taps 320 ms late on a 600 ms click interval", () => {
+    const clicks = clickTrack(100, 16, 1);
+    expect(Math.abs(analyzeTaps(clicks, clicks.map((c) => c + 0.32)).suggestedInputOffsetMs - 320)).toBeLessThanOrEqual(1);
+  });
+
+  test("measures taps 440 ms late, near the interval minus 150 ms limit", () => {
+    const clicks = clickTrack(100, 16, 1);
+    expect(Math.abs(analyzeTaps(clicks, clicks.map((c) => c + 0.44)).suggestedInputOffsetMs - 440)).toBeLessThanOrEqual(1);
+  });
+
+  test("measures early taps down to the 150 ms early limit", () => {
+    const clicks = clickTrack(100, 16, 1);
+    expect(Math.abs(analyzeTaps(clicks, clicks.map((c) => c - 0.1)).suggestedInputOffsetMs + 100)).toBeLessThanOrEqual(1);
+  });
+
+  test("the default early limit is 150 ms, so a tap 250 ms early belongs to the previous click", () => {
+    const clicks = clickTrack(100, 16, 1);
+    const a = analyzeTaps(clicks, clicks.map((c) => c - 0.25));
+    expect(Math.abs(a.suggestedInputOffsetMs - 350)).toBeLessThanOrEqual(1);
+  });
+
+  test("earlyLimitMs widens the early side of the window", () => {
+    const clicks = clickTrack(100, 16, 1);
+    const a = analyzeTaps(clicks, clicks.map((c) => c - 0.25), { earlyLimitMs: 300 });
+    expect(Math.abs(a.suggestedInputOffsetMs + 250)).toBeLessThanOrEqual(1);
+  });
+
   test("profiles persist per setup and lock is a frozen copy", () => {
     const mem = new Map<string, string>();
     const storage: KeyValueStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) };
@@ -104,5 +194,73 @@ describe("tap calibration", () => {
     expect([again.inputOffsetMs, again.visualOffsetMs]).toEqual([42, -10]);
     expect(store.list()).toEqual(["headset"]);
     expect(Object.isFrozen(lockCalibration(again))).toBe(true);
+  });
+});
+
+describe("window edge tolerance", () => {
+  test("classify allows 1 ns of float error at the on-time edge", () => {
+    expect(classify(0.05 + 5e-10)).toBe("on-time");
+    expect(classify(0.05 + 1e-6)).toBe("late");
+    expect(classify(-(0.05 + 1e-6))).toBe("early");
+  });
+
+  test("classify allows 1 ns of float error at the hit edge", () => {
+    expect(classify(0.15 + 5e-10)).toBe("late");
+    expect(classify(0.15 + 1e-6)).toBeNull();
+  });
+
+  test("an input 0.5 ns past the hit window still hits", () => {
+    const { judgements, strays } = judgeRun([{ id: "t", time: 1 }], [{ id: 1, time: 1.15 + 5e-10 }], 5);
+    expect(judgements.get("t")!.verdict).toBe("late");
+    expect(judgements.get("t")!.inputId).toBe(1);
+    expect(strays).toEqual([]);
+  });
+
+  test("an input 1 microsecond past the hit window is a stray and the target is a miss", () => {
+    const { judgements, strays } = judgeRun([{ id: "t", time: 1 }], [{ id: 1, time: 1.15 + 1e-6 }], 5);
+    expect(judgements.get("t")!.verdict).toBe("miss");
+    expect(strays).toEqual([1]);
+  });
+
+  test("a target with no input is not a miss until 1 ns after its window closes", () => {
+    const t = [{ id: "t", time: 1 }];
+    expect(judgeRun(t, [], 1.15 + 5e-10).judgements.has("t")).toBe(false);
+    expect(judgeRun(t, [], 1.15 + 1e-6).judgements.get("t")!.verdict).toBe("miss");
+  });
+
+  test("an input within 1 ns of equidistant judges the earlier target", () => {
+    const two = [
+      { id: "a", time: 1.0 },
+      { id: "b", time: 1.2 },
+    ];
+    const tied = judgeRun(two, [{ id: 1, time: 1.1 + 4e-10 }], 5);
+    expect(tied.judgements.get("a")!.inputId).toBe(1);
+    expect(tied.judgements.get("b")!.verdict).toBe("miss");
+  });
+
+  test("an input nearer to the later target by more than 1 ns judges the later target", () => {
+    const two = [
+      { id: "a", time: 1.0 },
+      { id: "b", time: 1.2 },
+    ];
+    const nearer = judgeRun(two, [{ id: 1, time: 1.1 + 1e-6 }], 5);
+    expect(nearer.judgements.get("b")!.inputId).toBe(1);
+    expect(nearer.judgements.get("a")!.verdict).toBe("miss");
+  });
+});
+
+describe("tap calibration window edges", () => {
+  test("taps exactly 150 ms before each click pair with that click", () => {
+    const clicks = clickTrack(100, 16, 1);
+    const a = analyzeTaps(clicks, clicks.map((c) => c - 0.15));
+    expect(a.pairs.length).toBe(16);
+    expect(Math.abs(a.suggestedInputOffsetMs + 150)).toBeLessThanOrEqual(1);
+  });
+
+  test("taps exactly 450 ms after each click belong to the next click, and the last tap is ignored", () => {
+    const clicks = clickTrack(100, 16, 1);
+    const a = analyzeTaps(clicks, clicks.map((c) => c + 0.45));
+    expect(a.pairs.length).toBe(15);
+    expect(Math.abs(a.suggestedInputOffsetMs + 150)).toBeLessThanOrEqual(1);
   });
 });
