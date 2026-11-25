@@ -131,6 +131,20 @@ describe("CuePlayer long forward gaps", () => {
     expect(ids(u)).toEqual(["x"]);
   });
 
+  test("a maxStep step whose float sum rounds below the end point is not a seek", () => {
+    // 0.36 + 1 === 1.3599999999999999 and 0.1 + 0.7 === 0.7999999999999999.
+    const p = new CuePlayer(new CueTimeline([cue("x", 1)]));
+    p.update(0.36);
+    const u = p.update(1.36);
+    expect(u.seeked).toBe(false);
+    expect(ids(u)).toEqual(["x"]);
+    const q = new CuePlayer(new CueTimeline([cue("y", 0.5)]), { maxStep: 0.7 });
+    q.update(0.1);
+    const v = q.update(0.8);
+    expect(v.seeked).toBe(false);
+    expect(ids(v)).toEqual(["y"]);
+  });
+
   test("maxStep: Infinity fires across any forward gap", () => {
     const p = new CuePlayer(new CueTimeline(thirty), { maxStep: Infinity });
     p.update(0.5);
