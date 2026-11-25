@@ -42,7 +42,8 @@ describe("CuePlayer", () => {
     expect(u.active[0]!.progress).toBeCloseTo(0.75);
     // Continuing playback (frame-sized steps) then fires the next one-shot.
     const fired: string[] = [];
-    for (let t = 3.5; t <= 5.01; t += 1 / 60) fired.push(...p.update(t).fired.map((e) => e.cue.id));
+    // Step by frame index so float drift cannot stop the loop just short of 5 s.
+    for (let i = 1; i <= 92; i++) fired.push(...p.update(3.5 + i / 60).fired.map((e) => e.cue.id));
     expect(fired).toContain("boom");
   });
 
