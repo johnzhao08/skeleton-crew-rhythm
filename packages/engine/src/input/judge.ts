@@ -38,17 +38,25 @@ export interface Judgement {
   inputTime: number | null;
 }
 
+/**
+ * Float tolerance in seconds (1 ns). Distances this close count as equal when
+ * choosing a target, and errors this close to a window edge count as inside it,
+ * so 1.05 − 1.0 (0.05000000000000004) is still on time for a 50 ms window.
+ */
+const TIE_EPSILON = 1e-9;
+
 /** Classify a signed error in seconds, or null when outside the hit window. */
 export function classify(error: number, windows: JudgeWindows = DEFAULT_WINDOWS): Exclude<Verdict, "miss"> | null {
   const a = Math.abs(error);
-  if (a > windows.hit) return null;
-  if (a <= windows.onTime) return "on-time";
+  if (a > windows.hit + TIE_EPSILON) return null;
+  if (a <= windows.onTime + TIE_EPSILON) return "on-time";
   return error < 0 ? "early" : "late";
 }
 
 /**
- * Pure judgement of a whole run. Each input (in time order) takes the earliest
- * unjudged target within the hit window. Targets whose window has closed by
+ * Pure judgement of a whole run. Each input (in time order) takes the nearest
+ * unjudged target within the hit window; equal distances go to the earlier
+ * target. Inputs that match nothing are strays. Targets whose window has closed by
  * `now` without an input are misses. The result depends only on the inputs'
  * times, never on when they were processed.
  */
@@ -58,18 +66,23 @@ export function judgeRun(
   now: number,
   windows: JudgeWindows = DEFAULT_WINDOWS,
 ): { judgements: Map<string, Judgement>; strays: number[] } {
-  const ts = [...targets].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
+  const ts = [...targets].sort((a, b) => a.time - b.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const ins = [...inputs].sort((a, b) => a.time - b.time || a.id - b.id);
   const judgements = new Map<string, Judgement>();
   const strays: number[] = [];
   let first = 0; // first target that could still be hit
   for (const input of ins) {
-    while (first < ts.length && ts[first]!.time + windows.hit < input.time) first++;
+    while (first < ts.length && ts[first]!.time + windows.hit + TIE_EPSILON < input.time) first++;
     let hit: Target | undefined;
-    for (let i = first; i < ts.length && ts[i]!.time - windows.hit <= input.time; i++) {
-      if (!judgements.has(ts[i]!.id)) {
-        hit = ts[i];
-        break;
+    let hitDistance = Infinity;
+    for (let i = first; i < ts.length && ts[i]!.time - windows.hit - TIE_EPSILON <= input.time; i++) {
+      const t = ts[i]!;
+      if (judgements.has(t.id)) continue;
+      const distance = Math.abs(input.time - t.time);
+      // Strictly nearer by more than the epsilon wins, so ties keep the earlier target.
+      if (distance <= windows.hit + TIE_EPSILON && distance < hitDistance - TIE_EPSILON) {
+        hit = t;
+        hitDistance = distance;
       }
     }
     if (!hit) {
@@ -87,7 +100,7 @@ export function judgeRun(
     });
   }
   for (const t of ts) {
-    if (!judgements.has(t.id) && t.time + windows.hit < now) {
+    if (!judgements.has(t.id) && t.time + windows.hit + TIE_EPSILON < now) {
       judgements.set(t.id, { targetId: t.id, targetTime: t.time, verdict: "miss", errorMs: NaN, inputId: null, inputTime: null });
     }
   }
