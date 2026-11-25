@@ -122,6 +122,15 @@ describe("CuePlayer long forward gaps", () => {
     expect(ids(u)).toEqual(["x"]);
   });
 
+  test("a 1 s step whose float difference rounds above 1 s is not a seek", () => {
+    // 2.2 - 1.2 === 1.0000000000000002 in binary floating point.
+    const p = new CuePlayer(new CueTimeline([cue("x", 2)]));
+    p.update(1.2);
+    const u = p.update(2.2);
+    expect(u.seeked).toBe(false);
+    expect(ids(u)).toEqual(["x"]);
+  });
+
   test("maxStep: Infinity fires across any forward gap", () => {
     const p = new CuePlayer(new CueTimeline(thirty), { maxStep: Infinity });
     p.update(0.5);
