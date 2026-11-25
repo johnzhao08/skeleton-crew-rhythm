@@ -20,7 +20,7 @@ export interface Marker {
 let manualCounter = 0;
 
 export function sortMarkers(markers: readonly Marker[]): Marker[] {
-  return [...markers].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
+  return [...markers].sort((a, b) => a.time - b.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 export function addMarker(

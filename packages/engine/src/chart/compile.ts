@@ -1,3 +1,4 @@
+import type { Marker } from "../analysis/markers.ts";
 import { BeatGrid } from "../tempo/beatGrid.ts";
 import { CHART_FORMAT, CHART_VERSION, type Anchor, type Chart, type CompiledCue, type Cue, type Issue } from "./types.ts";
 
@@ -17,9 +18,68 @@ export class ChartError extends Error {
   }
 }
 
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isName = (x: unknown): x is string => typeof x === "string" && x !== "";
+const asList = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+const ORIGINS: readonly unknown[] = ["detected", "manual", "adjusted"];
+const MARKER_KINDS: readonly unknown[] = ["onset", "beat"];
+
+/** Describe an unchecked value for a message without coercing it. */
+function describe(x: unknown): string {
+  if (typeof x === "string") return JSON.stringify(x);
+  if (typeof x === "number") return `${x}`;
+  if (x === null) return "null";
+  if (Array.isArray(x)) return "an array";
+  return `a value of type ${typeof x}`;
+}
+
+/** Shape check only; a time anchor's value is checked on resolve so it keeps the "anchor" code. */
+function isAnchor(a: unknown): boolean {
+  if (!isObject(a)) return false;
+  switch (a.type) {
+    case "time":
+      return true;
+    case "onset":
+    case "beat":
+      return typeof a.markerId === "string";
+    case "cue":
+      return typeof a.cueId === "string" && (a.edge === undefined || a.edge === "start" || a.edge === "end");
+    default:
+      return false;
+  }
+}
+
+/** Why a cue read from JSON cannot be compiled, or null if its shape is valid. */
+function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reason: string } | null {
+  const invalid = (reason: string) => ({ code: "invalid-cue" as const, reason });
+  if (!isObject(c)) return invalid("is not an object");
+  if (!isName(c.id)) return invalid("has no id");
+  if (!isName(c.kind)) return invalid("has no kind");
+  if (!isAnchor(c.at)) return invalid("has an invalid at anchor");
+  const len = c.length;
+  if (len !== undefined) {
+    if (!isObject(len)) return invalid("has a length that is not an object");
+    if (["beats", "seconds", "until"].filter((k) => k in len).length !== 1) return invalid("needs exactly one of length.beats, length.seconds or length.until");
+    if ("until" in len && !isAnchor(len.until)) return invalid("has an invalid length.until anchor");
+  }
+  if (c.track !== undefined && typeof c.track !== "string") return invalid("has a track that is not a string");
+  if (c.judged !== undefined && typeof c.judged !== "boolean") return invalid("has a judged flag that is not a boolean");
+  if (c.data !== undefined && !isObject(c.data)) return invalid("has data that is not an object");
+  const numbers: Array<[string, boolean, unknown]> = [
+    ["offsetBeats", c.offsetBeats !== undefined, c.offsetBeats],
+    ["offsetSeconds", c.offsetSeconds !== undefined, c.offsetSeconds],
+    ["length.beats", isObject(len) && "beats" in len, isObject(len) && len.beats],
+    ["length.seconds", isObject(len) && "seconds" in len, isObject(len) && len.seconds],
+  ];
+  for (const [name, present, value] of numbers) {
+    if (present && !Number.isFinite(value)) return { code: "invalid-number", reason: `has a ${name} that is not a finite number` };
+  }
+  return null;
+}
+
 /**
- * Resolve every cue to absolute song time and validate the chart. Never throws;
- * check `ok`. Use `compileChartOrThrow` before playback.
+ * Resolve every cue to absolute song time and validate the chart. Never throws,
+ * even for unchecked JSON; check `ok`. Use `compileChartOrThrow` before playback.
  */
 export function compileChart(chart: Chart): CompiledChart {
   const issues: Issue[] = [];
@@ -28,25 +88,44 @@ export function compileChart(chart: Chart): CompiledChart {
   const warn = (code: string, message: string, extra: Partial<Issue> = {}) =>
     issues.push({ severity: "warning", code, message, ...extra });
 
-  if (chart.format !== CHART_FORMAT) err("format", `Unknown chart format "${String(chart.format)}"`);
-  if (chart.version !== CHART_VERSION) err("version", `Unsupported chart version ${String(chart.version)}`);
-  const duration = chart.recording?.duration;
-  if (!chart.recording || !(duration! > 0)) err("recording", "Chart has no recording reference with a duration");
-  else if (!chart.recording.sha256) warn("recording-hash", "Recording reference has no hash; mismatched audio cannot be detected");
+  if (!isObject(chart)) {
+    err("format", "Chart is not an object");
+    return { chart, grid: null, cues: [], byId: new Map(), issues, ok: false };
+  }
+  if (chart.format !== CHART_FORMAT) err("format", `Unknown chart format ${describe(chart.format)}`);
+  if (chart.version !== CHART_VERSION) err("version", `Unsupported chart version ${describe(chart.version)}`);
+  const recording: unknown = chart.recording;
+  const rawDuration = isObject(recording) ? recording.duration : undefined;
+  const duration = typeof rawDuration === "number" && Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+  if (!isObject(recording) || !duration) err("recording", "Chart has no recording reference with a finite positive duration");
+  else if (!recording.sha256) warn("recording-hash", "Recording reference has no hash; mismatched audio cannot be detected");
 
   // Markers
+  const validMarkers = (list: unknown, where: string): Marker[] =>
+    asList(list).filter((m, i): m is Marker => {
+      const id = isObject(m) && isName(m.id) ? m.id : undefined;
+      const fail = (reason: string) => {
+        err("invalid-marker", `Marker ${id ?? `at ${where}[${i}]`} ${reason}`, id === undefined ? {} : { markerId: id });
+        return false;
+      };
+      if (!isObject(m) || id === undefined || !MARKER_KINDS.includes(m.kind) || !Number.isFinite(m.time)) return fail("needs a non-empty id, a kind of onset or beat and a finite time");
+      if ("strength" in m && !Number.isFinite(m.strength)) return fail(`has a strength ${describe(m.strength)} that is not a finite number`);
+      if ("origin" in m && !ORIGINS.includes(m.origin)) return fail(`has an origin ${describe(m.origin)} that is not detected, manual or adjusted`);
+      return true;
+    });
+  const beatMarkers = validMarkers(chart.beats, "beats");
+  const onsetMarkers = validMarkers(chart.onsets, "onsets");
   const markers = new Map<string, { kind: string; time: number }>();
-  for (const m of [...(chart.beats ?? []), ...(chart.onsets ?? [])]) {
+  for (const m of [...beatMarkers, ...onsetMarkers]) {
     if (markers.has(m.id)) err("duplicate-id", `Duplicate marker id ${m.id}`, { markerId: m.id });
     markers.set(m.id, m);
-    if (!Number.isFinite(m.time)) err("marker-time", `Marker ${m.id} has no valid time`, { markerId: m.id });
-    else if (duration && (m.time < 0 || m.time > duration)) warn("marker-range", `Marker ${m.id} at ${m.time.toFixed(3)} s is outside the recording`, { markerId: m.id });
+    if (duration && (m.time < 0 || m.time > duration)) warn("marker-range", `Marker ${m.id} at ${m.time.toFixed(3)} s is outside the recording`, { markerId: m.id });
   }
-  for (const m of chart.beats ?? []) if (m.kind !== "beat") err("marker-kind", `Marker ${m.id} is in beats but has kind ${m.kind}`, { markerId: m.id });
-  for (const m of chart.onsets ?? []) if (m.kind !== "onset") err("marker-kind", `Marker ${m.id} is in onsets but has kind ${m.kind}`, { markerId: m.id });
+  for (const m of beatMarkers) if (m.kind !== "beat") err("marker-kind", `Marker ${m.id} is in beats but has kind ${m.kind}`, { markerId: m.id });
+  for (const m of onsetMarkers) if (m.kind !== "onset") err("marker-kind", `Marker ${m.id} is in onsets but has kind ${m.kind}`, { markerId: m.id });
 
   let grid: BeatGrid | null = null;
-  const beatTimes = [...(chart.beats ?? [])].map((b) => b.time).sort((a, b) => a - b);
+  const beatTimes = beatMarkers.map((b) => b.time).sort((a, b) => a - b);
   if (beatTimes.length >= 2) {
     try {
       grid = new BeatGrid(beatTimes);
@@ -56,16 +135,33 @@ export function compileChart(chart: Chart): CompiledChart {
   }
 
   // Cues
+  const validCues: Cue[] = [];
+  const rejected = new Set<string>();
+  for (const [i, c] of asList(chart.cues).entries()) {
+    const problem = cueProblem(c);
+    if (!problem) {
+      validCues.push(c as Cue);
+      continue;
+    }
+    const id = isObject(c) && typeof c.id === "string" ? c.id : undefined;
+    err(problem.code, `Cue ${id ?? `at cues[${i}]`} ${problem.reason}`, id === undefined ? {} : { cueId: id });
+    if (id !== undefined) rejected.add(id);
+  }
   const cueById = new Map<string, Cue>();
-  for (const c of chart.cues ?? []) {
+  for (const c of validCues) {
     if (cueById.has(c.id) || markers.has(c.id)) err("duplicate-id", `Duplicate id ${c.id}`, { cueId: c.id });
     cueById.set(c.id, c);
   }
 
   const resolved = new Map<string, { start: number; end: number } | null>();
+  // Rejected cues count as failed, so cues relative to them report the dependency.
+  for (const id of rejected) if (!cueById.has(id)) resolved.set(id, null);
   const visiting = new Set<string>();
 
-  const anchorTime = (a: Anchor, from: Cue): number | null => {
+  type Span = { start: number; end: number } | null;
+
+  /** Yields the id of a cue it depends on and receives that cue's resolved span. */
+  function* anchorTime(a: Anchor, from: Cue): Generator<string, number | null, Span> {
     switch (a.type) {
       case "time":
         if (!Number.isFinite(a.time)) {
@@ -87,12 +183,21 @@ export function compileChart(chart: Chart): CompiledChart {
         return m.time;
       }
       case "cue": {
-        const r = resolve(a.cueId, from.id);
-        if (!r) return null;
+        if (!cueById.has(a.cueId) && !resolved.has(a.cueId)) {
+          err("missing-cue", `Cue ${from.id} is relative to missing cue ${a.cueId}`, { cueId: from.id });
+          return null;
+        }
+        // A cycle is reported once by resolve; other failures name the cue they came from.
+        const cyclic = visiting.has(a.cueId);
+        const r = yield a.cueId;
+        if (!r) {
+          if (!cyclic) err("unresolved-dependency", `Cue ${from.id} is relative to cue ${a.cueId}, which could not be resolved`, { cueId: from.id });
+          return null;
+        }
         return a.edge === "end" ? r.end : r.start;
       }
     }
-  };
+  }
 
   const shiftBeats = (t: number, beats: number, cue: Cue): number | null => {
     if (!beats) return t;
@@ -105,19 +210,8 @@ export function compileChart(chart: Chart): CompiledChart {
     return out;
   };
 
-  function resolve(id: string, from?: string): { start: number; end: number } | null {
-    if (resolved.has(id)) return resolved.get(id)!;
-    const cue = cueById.get(id);
-    if (!cue) {
-      err("missing-cue", `Cue ${from} is relative to missing cue ${id}`, { cueId: from });
-      return null;
-    }
-    if (visiting.has(id)) {
-      err("cycle", `Cue ${id} depends on itself through relative anchors`, { cueId: id });
-      return null;
-    }
-    visiting.add(id);
-    let start = anchorTime(cue.at, cue);
+  function* resolveCue(cue: Cue): Generator<string, Span, Span> {
+    let start = yield* anchorTime(cue.at, cue);
     if (start !== null) start = shiftBeats(start, cue.offsetBeats ?? 0, cue);
     if (start !== null) start += cue.offsetSeconds ?? 0;
     let end = start;
@@ -125,20 +219,47 @@ export function compileChart(chart: Chart): CompiledChart {
       const len = cue.length;
       if ("beats" in len) end = shiftBeats(start, len.beats, cue);
       else if ("seconds" in len) end = start + len.seconds;
-      else end = anchorTime(len.until, cue);
+      else end = yield* anchorTime(len.until, cue);
       if (end !== null && end < start) {
         err("negative-length", `Cue ${cue.id} ends before it starts`, { cueId: cue.id });
         end = null;
       }
     }
-    visiting.delete(id);
-    const r = start !== null && end !== null ? { start, end } : null;
-    resolved.set(id, r);
-    return r;
+    return start !== null && end !== null ? { start, end } : null;
+  }
+
+  // Iterative so long chains of relative cues cannot overflow the call stack.
+  function resolve(rootId: string): Span {
+    const stack: Array<{ id: string; steps: Generator<string, Span, Span> }> = [];
+    // Returns the span when it is already known; otherwise starts resolving the cue.
+    const enter = (id: string): { known: Span } | null => {
+      if (resolved.has(id)) return { known: resolved.get(id)! };
+      if (visiting.has(id)) {
+        err("cycle", `Cue ${id} depends on itself through relative anchors`, { cueId: id });
+        return { known: null };
+      }
+      visiting.add(id);
+      stack.push({ id, steps: resolveCue(cueById.get(id)!) });
+      return null;
+    };
+    let value: Span = enter(rootId)?.known ?? null;
+    while (stack.length) {
+      const top = stack[stack.length - 1]!;
+      const step = top.steps.next(value);
+      if (step.done) {
+        stack.pop();
+        visiting.delete(top.id);
+        resolved.set(top.id, step.value);
+        value = step.value;
+      } else {
+        value = enter(step.value)?.known ?? null;
+      }
+    }
+    return value;
   }
 
   const cues: CompiledCue[] = [];
-  for (const c of chart.cues ?? []) {
+  for (const c of validCues) {
     const r = resolve(c.id);
     if (!r) continue;
     if (duration && (r.start < 0 || r.start > duration)) err("cue-range", `Cue ${c.id} starts at ${r.start.toFixed(3)} s, outside the recording`, { cueId: c.id });
@@ -155,7 +276,7 @@ export function compileChart(chart: Chart): CompiledChart {
       data: c.data ?? {},
     });
   }
-  cues.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  cues.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   // Judged cues too close together cannot be told apart by a single key.
   const judged = cues.filter((c) => c.judged);
