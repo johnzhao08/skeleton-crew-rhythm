@@ -59,6 +59,22 @@ describe("CuePlayer", () => {
     expect(u.fired.map((e) => e.cue.id)).toContain("accent");
   });
 
+  test("seeking into a fade, then one long update, fires the next one-shot when maxStep is Infinity", () => {
+    const p = new CuePlayer(timeline, { maxStep: Infinity });
+    p.update(0);
+    const u = p.seek(3.5);
+    expect(u.seeked).toBe(true);
+    expect(u.fired).toEqual([]);
+    expect(u.active[0]!.progress).toBeCloseTo(0.75);
+    expect(p.update(5.01).fired.map((e) => e.cue.id)).toContain("boom");
+  });
+
+  test("a 5.5 s forward hitch fires what it skipped when maxStep is Infinity", () => {
+    const hitch = new CuePlayer(timeline, { maxStep: Infinity });
+    hitch.update(0);
+    expect(hitch.update(5.5).fired.map((e) => e.cue.id)).toContain("accent");
+  });
+
   test("a forward step longer than the default maxStep is a seek and fires nothing", () => {
     const p = new CuePlayer(timeline);
     p.update(0);
