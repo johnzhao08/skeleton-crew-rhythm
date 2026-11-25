@@ -1,11 +1,12 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { analyzeRecording } from "../src/index.ts";
 
 // Opt-in: SC_TRACKS="/path/a.f32=150,/path/b.f32=128" where each file is raw little-endian
 // float32 mono 44.1 kHz audio. Without it the whole suite is skipped.
 const SAMPLE_RATE = 44100;
-const spec = process.env.SC_TRACKS?.trim() ?? "";
+// Node globals are read untyped so the engine tsconfig needs no @types/node.
+const nodeProcess = (globalThis as { process?: { env: Record<string, string | undefined>; getBuiltinModule?: (id: string) => unknown } }).process;
+const spec = nodeProcess?.env.SC_TRACKS?.trim() ?? "";
 
 interface TrackSpec {
   path: string;
@@ -24,7 +25,8 @@ function parseTracks(value: string): TrackSpec[] {
 }
 
 function readFloat32(path: string): Float32Array {
-  const bytes = readFileSync(path);
+  const fs = nodeProcess!.getBuiltinModule!("node:fs") as { readFileSync(path: string): Uint8Array };
+  const bytes = fs.readFileSync(path);
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return new Float32Array(copy.buffer, 0, Math.floor(copy.byteLength / 4));
