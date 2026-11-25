@@ -331,8 +331,11 @@ async function togglePlay(): Promise<void> {
     sounds.stop();
   } else {
     await transport.play();
-    sounds.resync(clock.scheduledPosition());
-    sounds.start();
+    // play() at or past the buffer end emits "ended" and leaves the transport stopped.
+    if (transport.isPlaying) {
+      sounds.resync(clock.scheduledPosition());
+      sounds.start();
+    }
   }
   $("play").textContent = transport.isPlaying ? "Pause (P)" : "Play (P)";
 }
@@ -521,6 +524,7 @@ async function startRun(): Promise<void> {
   await transport.seek(Math.max(0, Math.min(firstWarn - 2, noteLead - 0.2)));
   run = { session: new JudgementSession(targets, profile), targets, startMs: performance.now() };
   await togglePlay();
+  if (!transport.isPlaying) return; // Ended at once; the "ended" handler already closed the run.
   $("judge-table").querySelector("tbody")!.innerHTML = "";
   $("feedback").textContent = "";
   $<HTMLButtonElement>("run-start").disabled = true;
