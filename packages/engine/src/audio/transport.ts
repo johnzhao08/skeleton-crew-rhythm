@@ -11,7 +11,6 @@ export class Transport {
   private source: AudioBufferSourceNode | null = null;
   private readonly gain: GainNode;
   private listeners = new Map<TransportEvent, Set<(t: number) => void>>();
-  private endTimer: ReturnType<typeof setTimeout> | null = null;
   /** Context-time delay before audio starts, to schedule ahead of the render thread. */
   startDelay = 0.06;
 
@@ -55,29 +54,29 @@ export class Transport {
   async play(from = this.clock.isPlaying ? this.clock.scheduledPosition() : this.clock.songAtContext(0)): Promise<void> {
     if (this.ctx.state !== "running") await this.ctx.resume();
     this.stopSource();
+    if (this.buffer && from >= this.buffer.duration) {
+      const end = this.buffer.duration;
+      this.clock.stop(end);
+      this.emit("ended", end);
+      return;
+    }
     this.clock.mapper.reset();
     const when = this.ctx.currentTime + this.startDelay;
     this.clock.start(from, when);
-    if (this.buffer && from < this.buffer.duration) {
+    if (this.buffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.buffer;
       src.connect(this.gain);
-      const offset = Math.max(0, from);
-      src.start(when + Math.max(0, -from), offset);
+      src.addEventListener("ended", () => this.onSourceEnded(src));
       this.source = src;
-      const remaining = this.buffer.duration - from;
-      this.endTimer = setTimeout(() => {
-        if (this.source === src) {
-          this.pause(this.buffer!.duration);
-          this.emit("ended", this.buffer!.duration);
-        }
-      }, (this.startDelay + remaining) * 1000 + 50);
+      src.start(when + Math.max(0, -from), Math.max(0, from));
     }
     this.emit("play", from);
   }
 
+  /** Freeze at `at`, or at the position the listener hears now. */
   pause(at?: number): void {
-    const pos = at ?? (this.clock.isPlaying ? this.clock.scheduledPosition() : this.clock.songAtContext(0));
+    const pos = at ?? (this.clock.isPlaying ? this.clock.heard() : this.clock.songAtContext(0));
     this.stopSource();
     this.clock.stop(pos);
     this.emit("pause", pos);
@@ -106,18 +105,27 @@ export class Transport {
     for (const fn of this.listeners.get(event) ?? []) fn(t);
   }
 
+  /** The audio thread finished a source. Only the current source ends the transport. */
+  private onSourceEnded(src: AudioBufferSourceNode): void {
+    if (this.source !== src) return;
+    this.source = null;
+    src.disconnect();
+    const end = this.duration;
+    this.clock.stop(end);
+    this.emit("ended", end);
+  }
+
   private stopSource(): void {
-    if (this.endTimer) clearTimeout(this.endTimer);
-    this.endTimer = null;
-    if (this.source) {
-      try {
-        this.source.stop();
-      } catch {
-        /* not started */
-      }
-      this.source.disconnect();
-      this.source = null;
+    const src = this.source;
+    if (!src) return;
+    // Clear first so an "ended" fired from inside stop() is not taken as the current source.
+    this.source = null;
+    try {
+      src.stop();
+    } catch {
+      /* not started */
     }
+    src.disconnect();
   }
 }
 
