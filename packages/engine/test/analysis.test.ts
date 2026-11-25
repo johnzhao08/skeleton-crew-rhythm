@@ -426,3 +426,45 @@ describe("a short steady segment is phase aligned to the onsets", () => {
     for (const o of onsets) expect(result.beats.some((b) => Math.abs(b.time - o) <= 0.003)).toBe(true);
   });
 });
+
+describe("beatSnap sets the steady-segment phase radius", () => {
+  // A steady 120 BPM kick track. The onset list puts each onset 15 ms after its kick,
+  // so phase alignment within the radius moves beats to kick + 15 ms.
+  const kicks = steadyBeats(120, 20);
+  const track = clickTrack({ beatTimes: kicks, seconds: 20 });
+  const onsets = kicks.map((t) => t + 0.015);
+  const run = (beatSnap?: number) =>
+    analyzeViaIndex(track.samples, track.sampleRate, { beats: { onsets }, ...(beatSnap === undefined ? {} : { beatSnap }) });
+  const farFrom = (beats: { time: number }[], targets: number[], tolerance = 0.003) =>
+    beats.filter((b) => !targets.some((t) => Math.abs(b.time - t) <= tolerance)).map((b) => b.time);
+  // Without alignment, beats stay on the grid fitted to spectral frames (5.8 ms apart),
+  // so allow one frame from the kick, and require them to be clearly off kick + 15 ms.
+  const nearOnset = (beats: { time: number }[]) => beats.filter((b) => onsets.some((t) => Math.abs(b.time - t) <= 0.009)).map((b) => b.time);
+
+  test("beatSnap 0 leaves every beat on the fitted grid, within one frame of a kick", () => {
+    const result = run(0);
+    expect(result.beats.length).toBeGreaterThan(kicks.length * 0.9);
+    expect(farFrom(result.beats, kicks, 0.006).slice(0, 8)).toEqual([]);
+    expect(nearOnset(result.beats).slice(0, 8)).toEqual([]);
+  });
+
+  test("beatSnap 0.01 leaves every beat within one frame of a kick, as 15 ms is outside it", () => {
+    const result = run(0.01);
+    expect(result.beats.length).toBeGreaterThan(kicks.length * 0.9);
+    expect(farFrom(result.beats, kicks, 0.006).slice(0, 8)).toEqual([]);
+    expect(nearOnset(result.beats).slice(0, 8)).toEqual([]);
+  });
+
+  test("the default beatSnap moves every beat to within 3 ms of kick + 15 ms", () => {
+    const result = run();
+    expect(result.beats.length).toBeGreaterThan(kicks.length * 0.9);
+    expect(farFrom(result.beats, onsets).slice(0, 8)).toEqual([]);
+  });
+});
+
+test("beats.duration cannot override the recording length in analyzeRecording", () => {
+  const track = generateDemoTrack();
+  const plain = analyzeViaIndex(track.samples, track.sampleRate);
+  const overridden = analyzeViaIndex(track.samples, track.sampleRate, { beats: { duration: 1 } });
+  expect(overridden.beats).toEqual(plain.beats);
+});
