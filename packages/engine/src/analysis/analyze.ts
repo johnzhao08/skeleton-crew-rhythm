@@ -42,7 +42,8 @@ export function analyzeRecording(
 ): AnalysisResult {
   const sf = spectralFlux(samples, sampleRate, options.spectral);
   const onsets = detectOnsets(samples, sf, options.onsets);
-  const { beats, tempo } = trackBeats(sf, { onsets: onsets.map((o) => o.time), ...options.beats });
+  const duration = samples.length / sampleRate;
+  const { beats, tempo } = trackBeats(sf, { onsets: onsets.map((o) => o.time), duration, ...options.beats });
   // Steady segments are already aligned to the onsets; only free beats are snapped one by one.
   const steady = tempo.segments.filter((s) => s.steady);
   const inSteady = (t: number) => steady.some((s) => t >= s.start - 1e-6 && t <= s.end + 1e-6);
@@ -71,7 +72,7 @@ export function analyzeRecording(
   for (const v of sf.flux) if (v > max) max = v;
   return {
     sampleRate,
-    duration: samples.length / sampleRate,
+    duration,
     onsets,
     beats: clean,
     tempo: { ...tempo, segments },

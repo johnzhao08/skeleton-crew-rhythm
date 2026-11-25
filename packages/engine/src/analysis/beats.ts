@@ -17,6 +17,12 @@ export interface BeatTrackOptions {
   tempoJumpCost?: number;
   /** Onset times (seconds) used to align the phase of steady segments. */
   onsets?: readonly number[];
+  /** Recording length in seconds; beats are kept inside [0, duration). Defaults to the frame count times the hop. */
+  duration?: number;
+  /** Minimum periodicity (global comb ACF over lag-0 ACF) for any beats to be reported. */
+  minSalience?: number;
+  /** Low-band ACF at half the global lag over ACF at the global lag above which the double tempo is used. */
+  doubleTempoRatio?: number;
 }
 
 export interface TempoSegment {
@@ -37,6 +43,9 @@ export interface TempoCurve {
   /** Stretches of constant tempo, in time order. */
   segments: TempoSegment[];
 }
+
+/** Default minimum normalised comb salience; white noise falls below it. */
+const MIN_SALIENCE = 0.15;
 
 export interface BeatTrackResult {
   beats: Marker[];
@@ -63,24 +72,21 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   const changePenalty = options.tempoChangePenalty ?? 3000;
   const jumpCost = options.tempoJumpCost ?? 6;
 
+  const n = sf.flux.length;
+  const none: BeatTrackResult = { beats: [], tempo: { times: [], bpm: [], segments: [] } };
+  // Silence: no flux means no onsets to track.
+  let maxFlux = 0;
+  for (const v of sf.flux) if (v > maxFlux) maxFlux = v;
+  if (n === 0 || maxFlux <= 1e-9) return none;
   const env = standardize(sf.flux);
-  const n = env.length;
-  if (n === 0) return { beats: [], tempo: { times: [], bpm: [], segments: [] } };
+  const duration = options.duration ?? toSec(n);
+  const minSalience = options.minSalience ?? MIN_SALIENCE;
   const lagMin = Math.max(1, (60 / maxBpm) * fr);
   const lagMax = Math.max(lagMin, (60 / minBpm) * fr);
   const prior = (lag: number) => Math.exp(-0.5 * (Math.log2((60 * fr) / lag / preferred) / 0.9) ** 2);
 
   // Smoothed envelope for tempo only: sparse impulses alias fractional lags.
-  const sm = new Float64Array(n);
-  const kernel = [0.25, 0.5, 1, 0.5, 0.25];
-  for (let i = 0; i < n; i++) {
-    let acc = 0;
-    for (let k = -2; k <= 2; k++) {
-      const j = i + k;
-      if (j >= 0 && j < n) acc += env[j]! * kernel[k + 2]!;
-    }
-    sm[i] = acc / 2.5;
-  }
+  const sm = smooth(env);
 
   // 1. Global tempo from a comb over the whole-track autocorrelation.
   const globalAcf = autocorrelation(sm, 0, n, Math.ceil(4 * lagMax));
@@ -92,6 +98,26 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
       globalScore = v;
       globalLag = lag;
     }
+  }
+  // Noise: without a clear periodicity there is no beat to report.
+  let smMean = 0;
+  for (const v of sm) smMean += v;
+  smMean /= n;
+  let acf0 = 0;
+  for (const v of sm) acf0 += (v - smMean) ** 2;
+  acf0 /= n;
+  if (!(acf0 > 0) || comb(globalAcf, globalLag) / acf0 < minSalience) return none;
+  // Double tempo: when the kick lands on every beat, the low band repeats at half
+  // the global lag about as strongly as at the global lag. Heuristic tuned on
+  // synthetic tracks with a kick on every beat; skipped without low-band periodicity.
+  // The low band is not smoothed: smoothing raised the 90 BPM-with-hats ratio from
+  // 0.64 to 0.77 and made it double, while 180 BPM only measures 0.81 unsmoothed.
+  const half = globalLag / 2;
+  if (half >= lagMin && half <= lagMax) {
+    const low = standardize(sf.bands[0]);
+    const lowAcf = autocorrelation(low, 0, n, Math.ceil(globalLag) + 1);
+    const atLag = acfAt(lowAcf, globalLag);
+    if (atLag > 0 && acfAt(lowAcf, half) / atLag >= (options.doubleTempoRatio ?? 0.75)) globalLag = half;
   }
 
   // 2. Windowed salience over candidate lags around the global tempo.
@@ -263,12 +289,14 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     }
     const grid: number[] = [];
     for (let k = 0; k <= fit.lastIndex; k++) grid.push(fit.intercept + fit.slope * k);
-    // Phase: median offset to onsets within 30 ms, if there are enough of them.
+    // Phase: median offset to the nearest onset within 30 ms, if there are enough of them.
     const offsets: number[] = [];
     let j = 0;
     for (const g of grid) {
-      while (j < onsets.length && onsets[j]! < g - 0.03) j++;
-      if (j < onsets.length && Math.abs(onsets[j]! - g) <= 0.03) offsets.push(onsets[j]! - g);
+      while (j < onsets.length && onsets[j]! < g) j++;
+      let best = Infinity;
+      for (const o of [onsets[j - 1], onsets[j]]) if (o !== undefined && Math.abs(o - g) < Math.abs(best)) best = o - g;
+      if (Math.abs(best) <= 0.03) offsets.push(best);
     }
     const shift = offsets.length >= 8 ? median(offsets) : 0;
     for (const g of grid) out.push({ time: g + shift, seg: si });
@@ -276,10 +304,13 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     segBpm.push(60 / fit.slope);
   }
 
-  // 8. Drop beats too close to the previous one.
+  // 8. Drop beats outside the recording or too close to the previous one.
   const minGap = 0.25 * (60 / maxBpm);
   const kept: { time: number; seg: number }[] = [];
-  for (const b of out) if (!kept.length || b.time > kept[kept.length - 1]!.time + minGap) kept.push(b);
+  for (const b of out) {
+    if (b.time < 0 || b.time >= duration) continue;
+    if (!kept.length || b.time > kept[kept.length - 1]!.time + minGap) kept.push(b);
+  }
 
   const strengths = kept.map((b) => localMax(env, Math.min(n - 1, Math.max(0, Math.round(b.time * fr))), 3));
   let maxStrength = 1e-9;
@@ -388,6 +419,22 @@ function comb(acf: Float64Array, lag: number): number {
 function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[sorted.length >> 1]!;
+}
+
+/** Five-tap smoothing used for the tempo envelopes. */
+function smooth(x: Float64Array): Float64Array {
+  const n = x.length;
+  const out = new Float64Array(n);
+  const kernel = [0.25, 0.5, 1, 0.5, 0.25];
+  for (let i = 0; i < n; i++) {
+    let acc = 0;
+    for (let k = -2; k <= 2; k++) {
+      const j = i + k;
+      if (j >= 0 && j < n) acc += x[j]! * kernel[k + 2]!;
+    }
+    out[i] = acc / 2.5;
+  }
+  return out;
 }
 
 function standardize(x: Float64Array): Float64Array {
