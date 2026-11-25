@@ -549,3 +549,66 @@ describe("compileChart validates marker strength and origin", () => {
     expect(c.byId.get("snap")!.start).toBe(12.384);
   });
 });
+
+describe("compileChart resolves deep cue chains without recursion", () => {
+  const n = 5000;
+
+  test("a 5,000-cue chain anchored to a time compiles and sums every offset", () => {
+    const cues: unknown[] = [];
+    for (let i = 0; i < n; i++) {
+      const at = i === 0 ? { type: "time", time: 1 } : { type: "cue", cueId: `c${i - 1}` };
+      cues.push({ id: `c${i}`, kind: "x", at, offsetSeconds: 0.001 });
+    }
+    // List the last cue first so resolving it must walk the whole chain at once.
+    cues.reverse();
+    const chart = fromJson(chartWith(cues));
+    let result!: ReturnType<typeof compileChart>;
+    expect(() => {
+      result = compileChart(chart);
+    }).not.toThrow();
+    expect(result.ok).toBe(true);
+    let expected = 1;
+    for (let i = 0; i < n; i++) expected += 0.001;
+    expect(result.byId.get(`c${n - 1}`)!.start).toBeCloseTo(expected, 9);
+    expect(result.byId.get(`c${n - 1}`)!.start).toBeCloseTo(1 + n * 0.001, 6);
+  });
+
+  test("a 5,000-cue cycle reports cycle without throwing", () => {
+    const cues: unknown[] = [];
+    for (let i = 0; i < n; i++) cues.push({ id: `c${i}`, kind: "x", at: { type: "cue", cueId: `c${(i + 1) % n}` } });
+    const chart = fromJson(chartWith(cues));
+    let result!: ReturnType<typeof compileChart>;
+    expect(() => {
+      result = compileChart(chart);
+    }).not.toThrow();
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((i) => i.severity === "error" && i.code === "cycle")).toBe(true);
+    expect(result.cues).toEqual([]);
+  });
+});
+
+describe("compileChart validates marker id and kind", () => {
+  const snapped = { id: "snap", kind: "x", at: { type: "onset", markerId: "o-snare" } };
+
+  function withOnset(marker: Record<string, unknown>): Chart {
+    const chart = chartWith([goodCue, snapped]);
+    chart.onsets = [marker as unknown as Marker];
+    return chart;
+  }
+
+  test.each([
+    ["an empty id", { id: "", kind: "onset", time: 12.384 }],
+    ["an empty kind", { id: "o-snare", kind: "", time: 12.384 }],
+    ["the kind bar", { id: "o-snare", kind: "bar", time: 12.384 }],
+  ])("a marker with %s is an invalid-marker error and the marker is excluded", (_name, marker) => {
+    let result!: ReturnType<typeof compileChart>;
+    expect(() => {
+      result = compileChart(withOnset(marker));
+    }).not.toThrow();
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((i) => i.severity === "error" && i.code === "invalid-marker")).toBe(true);
+    expect(result.issues.some((i) => i.severity === "error" && i.code === "missing-marker" && i.cueId === "snap")).toBe(true);
+    expect(result.byId.has("snap")).toBe(false);
+    expect(result.cues.map((q) => q.id)).toEqual(["good"]);
+  });
+});
