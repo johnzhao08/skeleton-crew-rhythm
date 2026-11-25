@@ -183,7 +183,7 @@ describe("Transport: end of track", () => {
     const rec = record(transport);
     await transport.play(0);
     expect(ctx.sources).toHaveLength(1);
-    ctx.sources[0].fireEnded();
+    ctx.sources[0]!.fireEnded();
     expect(rec.count("ended")).toBe(1);
     expect(rec.last("ended")).toBe(10);
     expect(transport.isPlaying).toBe(false);
@@ -194,8 +194,8 @@ describe("Transport: end of track", () => {
     const transport = makeTransport(10);
     const rec = record(transport);
     await transport.play(0);
-    ctx.sources[0].fireEnded();
-    ctx.sources[0].fireEnded();
+    ctx.sources[0]!.fireEnded();
+    ctx.sources[0]!.fireEnded();
     expect(rec.count("ended")).toBe(1);
   });
 
@@ -205,7 +205,7 @@ describe("Transport: end of track", () => {
     await transport.play(0);
     advance(1);
     transport.pause();
-    ctx.sources[0].fireEnded();
+    ctx.sources[0]!.fireEnded();
     expect(rec.count("ended")).toBe(0);
     expect(transport.isPlaying).toBe(false);
   });
@@ -214,7 +214,7 @@ describe("Transport: end of track", () => {
     const transport = makeTransport(10);
     const rec = record(transport);
     await transport.play(0);
-    ctx.sources[0].endsOnStop = true;
+    ctx.sources[0]!.endsOnStop = true;
     advance(1);
     transport.pause();
     expect(rec.count("ended")).toBe(0);
@@ -228,7 +228,7 @@ describe("Transport: end of track", () => {
     advance(1);
     await transport.seek(5);
     expect(ctx.sources).toHaveLength(2);
-    ctx.sources[0].fireEnded();
+    ctx.sources[0]!.fireEnded();
     expect(rec.count("ended")).toBe(0);
     expect(transport.isPlaying).toBe(true);
   });
@@ -237,7 +237,7 @@ describe("Transport: end of track", () => {
     const transport = makeTransport(10);
     const rec = record(transport);
     await transport.play(0);
-    ctx.sources[0].endsOnStop = true;
+    ctx.sources[0]!.endsOnStop = true;
     advance(1);
     await transport.seek(5);
     expect(rec.count("ended")).toBe(0);
@@ -249,7 +249,7 @@ describe("Transport: end of track", () => {
     const rec = record(transport);
     await transport.play(0);
     await transport.seek(5);
-    ctx.sources[1].fireEnded();
+    ctx.sources[1]!.fireEnded();
     expect(rec.count("ended")).toBe(1);
     expect(rec.last("ended")).toBe(10);
     expect(transport.isPlaying).toBe(false);
@@ -293,7 +293,7 @@ describe("Transport: pause position", () => {
     advance(1);
     await transport.play();
     expect(ctx.sources).toHaveLength(2);
-    const start = ctx.sources[1].startCalls[0];
+    const start = ctx.sources[1]!.startCalls[0]!;
     expect(start).toBeDefined();
     expect(start.offset).toBeDefined();
     expect(Math.abs(start.offset! - before)).toBeLessThan(0.001);
@@ -303,7 +303,7 @@ describe("Transport: pause position", () => {
     const transport = makeTransport(10);
     const t0 = ctx.currentTime;
     await transport.play(0);
-    const start = ctx.sources[0].startCalls[0];
+    const start = ctx.sources[0]!.startCalls[0]!;
     expect(start.when).toBeCloseTo(t0 + 0.06, 3);
     expect(start.offset ?? 0).toBeCloseTo(0, 6);
   });
@@ -328,7 +328,7 @@ describe("SoundScheduler: cancelling sounds that are already playing", () => {
     // Tick as the interval would, until the sound has been scheduled.
     advance(1.2, () => scheduler.tick());
     expect(play).toHaveBeenCalledTimes(1);
-    const when = play.mock.calls[0][0];
+    const when = play.mock.calls[0]![0];
     // Move audio time beyond the sound's start so it is now audibly playing.
     advance(0.3, () => scheduler.tick());
     expect(ctx.currentTime).toBeGreaterThan(when);
