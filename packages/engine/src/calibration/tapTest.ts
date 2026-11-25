@@ -27,24 +27,32 @@ export function clickTrack(bpm: number, count: number, start = 1): number[] {
 }
 
 /**
- * Pair each tap with its nearest click and estimate the combined setup and
- * player bias. Taps further than half a beat from any click are ignored, the
- * first `discardFirst` pairs are dropped as warm-up, and outliers beyond
- * 3 scaled MADs (at least 40 ms) from the median are rejected.
+ * Pair each tap with a click and estimate the combined setup and player bias.
+ * A tap pairs with the click whose error (tap - click) lies in
+ * [-earlyLimit, interval - earlyLimit), where interval is the mean click
+ * spacing. The window is skewed late because output and input latency only
+ * ever make taps late: with a symmetric half-beat window, a bias larger than
+ * half a beat would pair each tap with the next click and report a large
+ * early error instead. Each click takes at most one tap (the first); taps in
+ * no window are ignored. The first `discardFirst` pairs are dropped as
+ * warm-up, and outliers beyond 3 scaled MADs (at least 40 ms) from the median
+ * are rejected.
  */
-export function analyzeTaps(clicks: readonly number[], taps: readonly number[], options: { discardFirst?: number } = {}): TapAnalysis {
+export function analyzeTaps(
+  clicks: readonly number[],
+  taps: readonly number[],
+  options: { discardFirst?: number; earlyLimitMs?: number } = {},
+): TapAnalysis {
   const sortedClicks = [...clicks].sort((a, b) => a - b);
   const interval = sortedClicks.length > 1 ? (sortedClicks[sortedClicks.length - 1]! - sortedClicks[0]!) / (sortedClicks.length - 1) : 1;
+  const earlyLimit = (options.earlyLimitMs ?? 150) / 1000;
   const usedClicks = new Set<number>();
   const pairs: TapPair[] = [];
   for (const tap of [...taps].sort((a, b) => a - b)) {
-    let best = -1;
-    for (let i = 0; i < sortedClicks.length; i++) {
-      if (best < 0 || Math.abs(sortedClicks[i]! - tap) < Math.abs(sortedClicks[best]! - tap)) best = i;
-    }
-    if (best < 0 || Math.abs(sortedClicks[best]! - tap) > interval / 2 || usedClicks.has(best)) continue;
-    usedClicks.add(best);
-    pairs.push({ click: sortedClicks[best]!, tap, errorMs: (tap - sortedClicks[best]!) * 1000, rejected: false });
+    const match = sortedClicks.findIndex((click) => tap - click >= -earlyLimit && tap - click < interval - earlyLimit);
+    if (match < 0 || usedClicks.has(match)) continue;
+    usedClicks.add(match);
+    pairs.push({ click: sortedClicks[match]!, tap, errorMs: (tap - sortedClicks[match]!) * 1000, rejected: false });
   }
   const discard = options.discardFirst ?? 2;
   for (let i = 0; i < Math.min(discard, pairs.length - 4); i++) pairs[i]!.rejected = true;
