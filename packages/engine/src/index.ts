@@ -3,7 +3,7 @@ export { BeatGrid } from "./tempo/beatGrid.ts";
 
 // Analysis
 export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisResult } from "./analysis/analyze.ts";
-export { trackBeats, type BeatTrackOptions, type BeatTrackResult, type TempoCurve } from "./analysis/beats.ts";
+export { trackBeats, type BeatTrackOptions, type BeatTrackResult, type TempoCurve, type TempoSegment } from "./analysis/beats.ts";
 export { detectOnsets, refineOnset, type OnsetOptions } from "./analysis/onsets.ts";
 export { spectralFlux, type SpectralFlux, type SpectralFluxOptions } from "./analysis/spectral.ts";
 export { addMarker, moveMarker, nearestMarker, removeMarker, sortMarkers, type Band, type Marker, type MarkerKind } from "./analysis/markers.ts";

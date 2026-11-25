@@ -42,11 +42,15 @@ export function analyzeRecording(
 ): AnalysisResult {
   const sf = spectralFlux(samples, sampleRate, options.spectral);
   const onsets = detectOnsets(samples, sf, options.onsets);
-  const { beats, tempo } = trackBeats(sf, options.beats);
+  const { beats, tempo } = trackBeats(sf, { onsets: onsets.map((o) => o.time), ...options.beats });
+  // Steady segments are already aligned to the onsets; only free beats are snapped one by one.
+  const steady = tempo.segments.filter((s) => s.steady);
+  const inSteady = (t: number) => steady.some((s) => t >= s.start - 1e-6 && t <= s.end + 1e-6);
   const snap = options.beatSnap ?? 0.035;
   const snapped =
     snap > 0
       ? beats.map((b) => {
+          if (inSteady(b.time)) return b;
           const o = nearestMarker(onsets, b.time, snap);
           return o ? { ...b, time: o.time } : b;
         })
@@ -54,14 +58,23 @@ export function analyzeRecording(
   // Snapping must keep beats strictly increasing.
   const clean: Marker[] = [];
   for (const b of snapped) if (!clean.length || b.time > clean[clean.length - 1]!.time) clean.push(b);
+  // Snapped beats may move past the edges of their free segment.
+  const segments = tempo.segments.map((s, i) => {
+    if (s.steady) return s;
+    const lo = i > 0 ? tempo.segments[i - 1]!.end : -Infinity;
+    const hi = i + 1 < tempo.segments.length ? tempo.segments[i + 1]!.start : Infinity;
+    const times = clean.filter((b) => b.time > lo && b.time < hi && !inSteady(b.time)).map((b) => b.time);
+    return times.length ? { ...s, start: times[0]!, end: times[times.length - 1]! } : s;
+  });
 
-  const max = Math.max(...sf.flux, 1e-9);
+  let max = 1e-9;
+  for (const v of sf.flux) if (v > max) max = v;
   return {
     sampleRate,
     duration: samples.length / sampleRate,
     onsets,
     beats: clean,
-    tempo,
+    tempo: { ...tempo, segments },
     envelope: Float32Array.from(sf.flux, (v) => v / max),
     envelopeRate: sf.frameRate,
   };
