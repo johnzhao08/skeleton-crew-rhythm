@@ -196,3 +196,71 @@ describe("tap calibration", () => {
     expect(Object.isFrozen(lockCalibration(again))).toBe(true);
   });
 });
+
+describe("window edge tolerance", () => {
+  test("classify allows 1 ns of float error at the on-time edge", () => {
+    expect(classify(0.05 + 5e-10)).toBe("on-time");
+    expect(classify(0.05 + 1e-6)).toBe("late");
+    expect(classify(-(0.05 + 1e-6))).toBe("early");
+  });
+
+  test("classify allows 1 ns of float error at the hit edge", () => {
+    expect(classify(0.15 + 5e-10)).toBe("late");
+    expect(classify(0.15 + 1e-6)).toBeNull();
+  });
+
+  test("an input 0.5 ns past the hit window still hits", () => {
+    const { judgements, strays } = judgeRun([{ id: "t", time: 1 }], [{ id: 1, time: 1.15 + 5e-10 }], 5);
+    expect(judgements.get("t")!.verdict).toBe("late");
+    expect(judgements.get("t")!.inputId).toBe(1);
+    expect(strays).toEqual([]);
+  });
+
+  test("an input 1 microsecond past the hit window is a stray and the target is a miss", () => {
+    const { judgements, strays } = judgeRun([{ id: "t", time: 1 }], [{ id: 1, time: 1.15 + 1e-6 }], 5);
+    expect(judgements.get("t")!.verdict).toBe("miss");
+    expect(strays).toEqual([1]);
+  });
+
+  test("a target with no input is not a miss until 1 ns after its window closes", () => {
+    const t = [{ id: "t", time: 1 }];
+    expect(judgeRun(t, [], 1.15 + 5e-10).judgements.has("t")).toBe(false);
+    expect(judgeRun(t, [], 1.15 + 1e-6).judgements.get("t")!.verdict).toBe("miss");
+  });
+
+  test("an input within 1 ns of equidistant judges the earlier target", () => {
+    const two = [
+      { id: "a", time: 1.0 },
+      { id: "b", time: 1.2 },
+    ];
+    const tied = judgeRun(two, [{ id: 1, time: 1.1 + 4e-10 }], 5);
+    expect(tied.judgements.get("a")!.inputId).toBe(1);
+    expect(tied.judgements.get("b")!.verdict).toBe("miss");
+  });
+
+  test("an input nearer to the later target by more than 1 ns judges the later target", () => {
+    const two = [
+      { id: "a", time: 1.0 },
+      { id: "b", time: 1.2 },
+    ];
+    const nearer = judgeRun(two, [{ id: 1, time: 1.1 + 1e-6 }], 5);
+    expect(nearer.judgements.get("b")!.inputId).toBe(1);
+    expect(nearer.judgements.get("a")!.verdict).toBe("miss");
+  });
+});
+
+describe("tap calibration window edges", () => {
+  test("taps exactly 150 ms before each click pair with that click", () => {
+    const clicks = clickTrack(100, 16, 1);
+    const a = analyzeTaps(clicks, clicks.map((c) => c - 0.15));
+    expect(a.pairs.length).toBe(16);
+    expect(Math.abs(a.suggestedInputOffsetMs + 150)).toBeLessThanOrEqual(1);
+  });
+
+  test("taps exactly 450 ms after each click belong to the next click, and the last tap is ignored", () => {
+    const clicks = clickTrack(100, 16, 1);
+    const a = analyzeTaps(clicks, clicks.map((c) => c + 0.45));
+    expect(a.pairs.length).toBe(15);
+    expect(Math.abs(a.suggestedInputOffsetMs + 150)).toBeLessThanOrEqual(1);
+  });
+});
