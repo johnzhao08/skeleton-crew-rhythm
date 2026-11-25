@@ -17,6 +17,8 @@ export interface BeatTrackOptions {
   tempoJumpCost?: number;
   /** Onset times (seconds) used to align the phase of steady segments. */
   onsets?: readonly number[];
+  /** Steady segments shift to the median offset of onsets within this radius (seconds). 0 disables. */
+  phaseRadius?: number;
   /** Recording length in seconds; beats are kept inside [0, duration). Defaults to the frame count times the hop. */
   duration?: number;
   /** Minimum periodicity (global comb ACF over lag-0 ACF) for any beats to be reported. */
@@ -286,6 +288,7 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
 
   // 7. Fit a constant tempo per segment; steady segments become an evenly spaced grid.
   const onsets = [...(options.onsets ?? [])].sort((a, b) => a - b);
+  const phaseRadius = options.phaseRadius ?? 0.03;
   const out: { time: number; seg: number }[] = [];
   const segSteady: boolean[] = [];
   const segBpm: number[] = [];
@@ -302,14 +305,14 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     }
     const grid: number[] = [];
     for (let k = 0; k <= fit.lastIndex; k++) grid.push(fit.intercept + fit.slope * k);
-    // Phase: median offset to the nearest onset within 30 ms, if there are enough of them.
+    // Phase: median offset to the nearest onset within the radius, if there are enough of them.
     const offsets: number[] = [];
     let j = 0;
-    for (const g of grid) {
+    for (const g of phaseRadius > 0 ? grid : []) {
       while (j < onsets.length && onsets[j]! < g) j++;
       let best = Infinity;
       for (const o of [onsets[j - 1], onsets[j]]) if (o !== undefined && Math.abs(o - g) < Math.abs(best)) best = o - g;
-      if (Math.abs(best) <= 0.03) offsets.push(best);
+      if (Math.abs(best) <= phaseRadius) offsets.push(best);
     }
     // Short segments need fewer matches: half their beats, at least 3, at most 8.
     const minMatches = Math.min(8, Math.max(3, Math.ceil(0.5 * grid.length)));
