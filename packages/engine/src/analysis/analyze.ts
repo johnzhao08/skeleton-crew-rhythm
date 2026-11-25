@@ -43,11 +43,17 @@ export function analyzeRecording(
   const sf = spectralFlux(samples, sampleRate, options.spectral);
   const onsets = detectOnsets(samples, sf, options.onsets);
   const duration = samples.length / sampleRate;
-  const { beats, tempo } = trackBeats(sf, { onsets: onsets.map((o) => o.time), duration, ...options.beats });
+  const snap = options.beatSnap ?? 0.035;
+  // beatSnap is the phase radius for steady segments; the recording length is not overridable.
+  const { beats, tempo } = trackBeats(sf, {
+    onsets: onsets.map((o) => o.time),
+    ...options.beats,
+    phaseRadius: snap,
+    duration,
+  });
   // Steady segments are already aligned to the onsets; only free beats are snapped one by one.
   const steady = tempo.segments.filter((s) => s.steady);
   const inSteady = (t: number) => steady.some((s) => t >= s.start - 1e-6 && t <= s.end + 1e-6);
-  const snap = options.beatSnap ?? 0.035;
   const snapped =
     snap > 0
       ? beats.map((b) => {
