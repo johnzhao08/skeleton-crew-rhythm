@@ -188,3 +188,167 @@ describe("long recordings", () => {
     expect(Array.isArray(result.beats)).toBe(true);
   });
 });
+
+interface ClickTrackOptions {
+  /** Beat times in seconds. A kick is placed on each one. */
+  beatTimes: readonly number[];
+  seconds: number;
+  seed?: number;
+  /** Noise snare on beats 2 and 4 (index % 4 is 1 or 3). */
+  snare?: boolean;
+  /** Eighth-note hats, as a fraction of the kick amplitude (0.8). Omit for none. */
+  hatLevel?: number;
+  /** A short noise transient this many seconds before every beat, at 0.25 of the kick amplitude. */
+  preTransient?: number;
+}
+
+/** A 44.1 kHz synthetic track: decaying low sine kicks on the given beats, plus optional snares, hats and pre-beat transients. */
+function clickTrack(options: ClickTrackOptions) {
+  const sampleRate = 44100;
+  const samples = new Float32Array(Math.round(options.seconds * sampleRate));
+  const rand = mulberry32(options.seed ?? 7);
+  const noise = () => rand() * 2 - 1;
+  const add = (start: number, length: number, f: (t: number) => number) => {
+    const s0 = Math.round(start * sampleRate);
+    for (let i = 0; i < length && s0 + i < samples.length; i++) if (s0 + i >= 0) samples[s0 + i]! += f(i / sampleRate);
+  };
+  const kickAmp = 0.8;
+  options.beatTimes.forEach((t, i) => {
+    add(t, Math.round(0.15 * sampleRate), (tt) => kickAmp * Math.min(1, tt * 1000) * Math.exp(-tt / 0.05) * Math.sin(2 * Math.PI * 90 * tt));
+    if (options.snare && (i % 4 === 1 || i % 4 === 3)) add(t, Math.round(0.12 * sampleRate), (tt) => 0.35 * Math.exp(-tt / 0.04) * noise());
+    if (options.preTransient !== undefined) add(t - options.preTransient, Math.round(0.01 * sampleRate), (tt) => kickAmp * 0.25 * Math.exp(-tt / 0.003) * noise());
+    if (options.hatLevel !== undefined) {
+      const next = options.beatTimes[i + 1] ?? t + (t - (options.beatTimes[i - 1] ?? t - 0.5));
+      add((t + next) / 2, Math.round(0.03 * sampleRate), (tt) => kickAmp * options.hatLevel! * Math.exp(-tt / 0.01) * noise());
+    }
+  });
+  return { samples, sampleRate, duration: samples.length / sampleRate };
+}
+
+/** Beats at a fixed BPM from `first` until `seconds - tail`. */
+function steadyBeats(bpm: number, seconds: number, first = 0.5, tail = 0.3) {
+  const period = 60 / bpm;
+  const times: number[] = [];
+  for (let t = first; t + tail < seconds; t += period) times.push(t);
+  return times;
+}
+
+function segmentsOf(result: ReturnType<typeof analyzeRecording>): Segment[] {
+  return (result.tempo as { segments?: Segment[] }).segments ?? [];
+}
+
+describe("fast steady tempos keep the beat level", () => {
+  for (const bpm of [170, 180]) {
+    describe(`${bpm} BPM`, () => {
+      const beatTimes = steadyBeats(bpm, 40);
+      const track = clickTrack({ beatTimes, seconds: 40, snare: true });
+      const result = analyzeViaIndex(track.samples, track.sampleRate);
+      const steady = segmentsOf(result).filter((s) => s.steady);
+
+      test(`has exactly one steady segment at ${bpm} BPM +/- 0.5`, () => {
+        console.info(`${bpm} bpm segments`, segmentsOf(result));
+        expect(steady).toHaveLength(1);
+        expect(Math.abs(steady[0]!.bpm - bpm)).toBeLessThanOrEqual(0.5);
+      });
+
+      test("reports about one beat per kick, not half or double", () => {
+        const played = beatTimes[beatTimes.length - 1]! - beatTimes[0]!;
+        const expected = Math.round((played * bpm) / 60) + 1;
+        console.info(`${bpm} bpm beats`, { detected: result.beats.length, expected });
+        expect(Math.abs(result.beats.length - expected)).toBeLessThanOrEqual(3);
+      });
+    });
+  }
+});
+
+describe("a slow tempo with quieter subdivisions is not doubled", () => {
+  const beatTimes = steadyBeats(90, 40);
+  const track = clickTrack({ beatTimes, seconds: 40, snare: true, hatLevel: 0.25 });
+  const result = analyzeViaIndex(track.samples, track.sampleRate);
+
+  test("has exactly one steady segment at 90 BPM +/- 0.5", () => {
+    const steady = segmentsOf(result).filter((s) => s.steady);
+    console.info("90 bpm segments", segmentsOf(result));
+    expect(steady).toHaveLength(1);
+    expect(Math.abs(steady[0]!.bpm - 90)).toBeLessThanOrEqual(0.5);
+  });
+});
+
+describe("silence and degenerate input", () => {
+  const quietNoise = (seconds: number) => {
+    const rand = mulberry32(5);
+    const samples = new Float32Array(Math.round(seconds * 44100));
+    for (let i = 0; i < samples.length; i++) samples[i] = (rand() * 2 - 1) * 1e-4;
+    return samples;
+  };
+  const inputs: [string, () => Float32Array][] = [
+    ["an empty buffer", () => new Float32Array(0)],
+    ["10 s of zeros", () => new Float32Array(44100 * 10)],
+    ["0.05 s of zeros", () => new Float32Array(Math.round(44100 * 0.05))],
+    ["10 s of very quiet white noise", () => quietNoise(10)],
+  ];
+  for (const [name, make] of inputs) {
+    test(`${name}: no beats, no segments, no throw`, () => {
+      const samples = make();
+      let result: ReturnType<typeof analyzeRecording> | undefined;
+      expect(() => {
+        result = analyzeViaIndex(samples, 44100);
+      }).not.toThrow();
+      expect(result!.beats).toEqual([]);
+      const segments = (result!.tempo as { segments?: Segment[] }).segments;
+      expect(Array.isArray(segments)).toBe(true);
+      expect(segments).toEqual([]);
+    });
+  }
+});
+
+describe("beats and segments stay inside the recording", () => {
+  /** 60 s accelerando from 100 to 130 BPM: bpm(t) = 100 + t/2, beat n where (100 t + t^2 / 4) / 60 = n. */
+  const accelBeats: number[] = [];
+  for (let n = 0; ; n++) {
+    const t = 2 * (-100 + Math.sqrt(10000 + 60 * n));
+    if (t + 0.3 >= 60) break;
+    if (t >= 0.5) accelBeats.push(t);
+  }
+  const demo = generateDemoTrack();
+  const flam = steadyFlamTrack();
+  const accel = clickTrack({ beatTimes: accelBeats, seconds: 60 });
+  const cases: [string, Float32Array, number][] = [
+    ["the demo track", demo.samples, demo.sampleRate],
+    ["the steady flam track", flam.samples, flam.sampleRate],
+    ["a 100 to 130 BPM accelerando", accel.samples, accel.sampleRate],
+  ];
+  for (const [name, samples, sampleRate] of cases) {
+    test(`${name}: every beat and segment lies within [0, duration]`, () => {
+      const result = analyzeViaIndex(samples, sampleRate);
+      const duration = samples.length / sampleRate;
+      expect(result.beats.length).toBeGreaterThan(0);
+      const outside: string[] = [];
+      for (const b of result.beats) if (!(b.time >= 0 && b.time <= duration)) outside.push(`beat ${b.time}`);
+      for (const s of segmentsOf(result)) {
+        if (!(s.start >= 0 && s.start <= duration)) outside.push(`segment start ${s.start}`);
+        if (!(s.end >= 0 && s.end <= duration)) outside.push(`segment end ${s.end}`);
+      }
+      expect(outside.slice(0, 8)).toEqual([]);
+    });
+  }
+});
+
+describe("beat phase follows the nearest onset", () => {
+  // The kick sits exactly on each beat. The onset list (normally from detectOnsets)
+  // also holds a competing transient 20 ms before every beat, so the phase step must
+  // pick the on-beat onset, not the first one inside its 30 ms search window.
+  // (Rendering the early transient as audio cannot test this: it then dominates the
+  // spectral flux and becomes the only detected onset.)
+  const beatTimes = steadyBeats(120, 40);
+  const track = clickTrack({ beatTimes, seconds: 40 });
+  const onsets = beatTimes.flatMap((t) => [t - 0.02, t]);
+  const result = analyzeViaIndex(track.samples, track.sampleRate, { beats: { onsets } });
+
+  test("the grid is not pulled toward a competing onset 20 ms before each beat", () => {
+    const report = matchViaIndex(result.beats.map((b) => b.time), beatTimes, 0.03);
+    console.info("pre-transient beats", { detected: result.beats.length, truth: beatTimes.length, matched: report.matched, meanError: report.meanError });
+    expect(report.matched).toBeGreaterThan(beatTimes.length * 0.9);
+    expect(Math.abs(report.meanError)).toBeLessThanOrEqual(0.005);
+  });
+});
