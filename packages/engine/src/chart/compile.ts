@@ -22,6 +22,7 @@ const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "obj
 const isName = (x: unknown): x is string => typeof x === "string" && x !== "";
 const asList = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 const ORIGINS: readonly unknown[] = ["detected", "manual", "adjusted"];
+const MARKER_KINDS: readonly unknown[] = ["onset", "beat"];
 
 /** Describe an unchecked value for a message without coercing it. */
 function describe(x: unknown): string {
@@ -102,12 +103,12 @@ export function compileChart(chart: Chart): CompiledChart {
   // Markers
   const validMarkers = (list: unknown, where: string): Marker[] =>
     asList(list).filter((m, i): m is Marker => {
-      const id = isObject(m) && typeof m.id === "string" ? m.id : undefined;
+      const id = isObject(m) && isName(m.id) ? m.id : undefined;
       const fail = (reason: string) => {
         err("invalid-marker", `Marker ${id ?? `at ${where}[${i}]`} ${reason}`, id === undefined ? {} : { markerId: id });
         return false;
       };
-      if (!isObject(m) || id === undefined || typeof m.kind !== "string" || !Number.isFinite(m.time)) return fail("needs a string id, a kind and a finite time");
+      if (!isObject(m) || id === undefined || !MARKER_KINDS.includes(m.kind) || !Number.isFinite(m.time)) return fail("needs a non-empty id, a kind of onset or beat and a finite time");
       if ("strength" in m && !Number.isFinite(m.strength)) return fail(`has a strength ${describe(m.strength)} that is not a finite number`);
       if ("origin" in m && !ORIGINS.includes(m.origin)) return fail(`has an origin ${describe(m.origin)} that is not detected, manual or adjusted`);
       return true;
@@ -157,7 +158,10 @@ export function compileChart(chart: Chart): CompiledChart {
   for (const id of rejected) if (!cueById.has(id)) resolved.set(id, null);
   const visiting = new Set<string>();
 
-  const anchorTime = (a: Anchor, from: Cue): number | null => {
+  type Span = { start: number; end: number } | null;
+
+  /** Yields the id of a cue it depends on and receives that cue's resolved span. */
+  function* anchorTime(a: Anchor, from: Cue): Generator<string, number | null, Span> {
     switch (a.type) {
       case "time":
         if (!Number.isFinite(a.time)) {
@@ -185,7 +189,7 @@ export function compileChart(chart: Chart): CompiledChart {
         }
         // A cycle is reported once by resolve; other failures name the cue they came from.
         const cyclic = visiting.has(a.cueId);
-        const r = resolve(a.cueId);
+        const r = yield a.cueId;
         if (!r) {
           if (!cyclic) err("unresolved-dependency", `Cue ${from.id} is relative to cue ${a.cueId}, which could not be resolved`, { cueId: from.id });
           return null;
@@ -193,7 +197,7 @@ export function compileChart(chart: Chart): CompiledChart {
         return a.edge === "end" ? r.end : r.start;
       }
     }
-  };
+  }
 
   const shiftBeats = (t: number, beats: number, cue: Cue): number | null => {
     if (!beats) return t;
@@ -206,15 +210,8 @@ export function compileChart(chart: Chart): CompiledChart {
     return out;
   };
 
-  function resolve(id: string): { start: number; end: number } | null {
-    if (resolved.has(id)) return resolved.get(id)!;
-    const cue = cueById.get(id)!;
-    if (visiting.has(id)) {
-      err("cycle", `Cue ${id} depends on itself through relative anchors`, { cueId: id });
-      return null;
-    }
-    visiting.add(id);
-    let start = anchorTime(cue.at, cue);
+  function* resolveCue(cue: Cue): Generator<string, Span, Span> {
+    let start = yield* anchorTime(cue.at, cue);
     if (start !== null) start = shiftBeats(start, cue.offsetBeats ?? 0, cue);
     if (start !== null) start += cue.offsetSeconds ?? 0;
     let end = start;
@@ -222,16 +219,43 @@ export function compileChart(chart: Chart): CompiledChart {
       const len = cue.length;
       if ("beats" in len) end = shiftBeats(start, len.beats, cue);
       else if ("seconds" in len) end = start + len.seconds;
-      else end = anchorTime(len.until, cue);
+      else end = yield* anchorTime(len.until, cue);
       if (end !== null && end < start) {
         err("negative-length", `Cue ${cue.id} ends before it starts`, { cueId: cue.id });
         end = null;
       }
     }
-    visiting.delete(id);
-    const r = start !== null && end !== null ? { start, end } : null;
-    resolved.set(id, r);
-    return r;
+    return start !== null && end !== null ? { start, end } : null;
+  }
+
+  // Iterative so long chains of relative cues cannot overflow the call stack.
+  function resolve(rootId: string): Span {
+    const stack: Array<{ id: string; steps: Generator<string, Span, Span> }> = [];
+    // Returns the span when it is already known; otherwise starts resolving the cue.
+    const enter = (id: string): { known: Span } | null => {
+      if (resolved.has(id)) return { known: resolved.get(id)! };
+      if (visiting.has(id)) {
+        err("cycle", `Cue ${id} depends on itself through relative anchors`, { cueId: id });
+        return { known: null };
+      }
+      visiting.add(id);
+      stack.push({ id, steps: resolveCue(cueById.get(id)!) });
+      return null;
+    };
+    let value: Span = enter(rootId)?.known ?? null;
+    while (stack.length) {
+      const top = stack[stack.length - 1]!;
+      const step = top.steps.next(value);
+      if (step.done) {
+        stack.pop();
+        visiting.delete(top.id);
+        resolved.set(top.id, step.value);
+        value = step.value;
+      } else {
+        value = enter(step.value)?.known ?? null;
+      }
+    }
+    return value;
   }
 
   const cues: CompiledCue[] = [];
