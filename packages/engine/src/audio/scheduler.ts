@@ -51,7 +51,8 @@ export class LookaheadCursor<T extends { time: number }> {
  */
 export class SoundScheduler {
   private readonly cursor = new LookaheadCursor<ScheduledSound>();
-  private pending: { node: AudioScheduledSourceNode; when: number }[] = [];
+  /** Nodes started and not yet "ended"; stopped on resync/stop. */
+  private readonly pending = new Set<AudioScheduledSourceNode>();
   private timer: ReturnType<typeof setInterval> | null = null;
   lookahead: number;
   interval: number;
@@ -91,24 +92,29 @@ export class SoundScheduler {
   tick(): void {
     if (!this.clock.isPlaying) return;
     const now = this.clock.ctx.currentTime;
-    this.pending = this.pending.filter((p) => p.when > now);
     const horizon = this.clock.scheduledPosition() + this.lookahead;
     for (const s of this.cursor.take(horizon)) {
       const when = this.clock.contextAtSong(s.time);
       if (when < now - 0.005) continue; // Too late to be on time; drop rather than play late.
       const node = s.play(Math.max(when, now));
-      if (node) this.pending.push({ node, when });
+      if (node) this.track(node);
     }
   }
 
+  private track(node: AudioScheduledSourceNode): void {
+    this.pending.add(node);
+    node.addEventListener?.("ended", () => this.pending.delete(node));
+  }
+
   private cancelPending(): void {
-    for (const p of this.pending) {
+    const nodes = [...this.pending];
+    this.pending.clear();
+    for (const node of nodes) {
       try {
-        p.node.stop();
+        node.stop();
       } catch {
         /* already stopped */
       }
     }
-    this.pending = [];
   }
 }
