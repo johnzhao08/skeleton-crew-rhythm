@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { analyzeRecording } from "../src/analysis/analyze.ts";
 import { matchEvents } from "../src/analysis/evaluate.ts";
 import { fft } from "../src/analysis/fft.ts";
-import { generateDemoTrack } from "../src/fixtures/index.ts";
+import { generateDemoTrack, mulberry32 } from "../src/fixtures/index.ts";
+import { analyzeRecording as analyzeViaIndex, matchEvents as matchViaIndex } from "../src/index.ts";
 
 describe("fft", () => {
   test("matches a naive DFT", () => {
@@ -58,4 +59,132 @@ describe("analysis on the demo track", () => {
 test("the demo track has a snare at 12.384 s, as in the brief", () => {
   const track = generateDemoTrack();
   expect(track.hits.some((h) => h.instrument === "snare" && Math.abs(h.time - 12.384) < 1e-9)).toBe(true);
+});
+
+type Segment = { start: number; end: number; bpm: number; steady: boolean };
+
+describe("tempo segments on the demo track", () => {
+  const track = generateDemoTrack();
+  const result = analyzeViaIndex(track.samples, track.sampleRate);
+  const segments = (result.tempo as { segments?: Segment[] }).segments;
+  const steady = (segments ?? []).filter((s) => s.steady);
+
+  test("exposes tempo.segments next to the per-window tempo curve", () => {
+    expect(Array.isArray(segments)).toBe(true);
+    expect(result.tempo.times.length).toBeGreaterThan(0);
+    expect(result.tempo.bpm.length).toBe(result.tempo.times.length);
+  });
+
+  test("segments are in time order and cover every tracked beat", () => {
+    expect(segments?.length ?? 0).toBeGreaterThan(0);
+    for (let i = 1; i < segments!.length; i++) expect(segments![i]!.start).toBeGreaterThanOrEqual(segments![i - 1]!.start);
+    for (const s of segments!) expect(s.end).toBeGreaterThanOrEqual(s.start);
+    for (const b of result.beats) {
+      expect(segments!.some((s) => b.time >= s.start - 1e-3 && b.time <= s.end + 1e-3)).toBe(true);
+    }
+  });
+
+  test("finds exactly two steady segments, at 100 and 128 BPM", () => {
+    expect(steady).toHaveLength(2);
+    expect(Math.abs(steady[0]!.bpm - 100)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(steady[1]!.bpm - 128)).toBeLessThanOrEqual(0.5);
+  });
+
+  test("the 128 BPM segment starts within 0.6 s of the change at 10.04 s", () => {
+    expect(steady).toHaveLength(2);
+    expect(Math.abs(steady[1]!.start - 10.04)).toBeLessThanOrEqual(0.6);
+  });
+});
+
+/** A 60 s, 44.1 kHz, exactly 150 BPM track with kicks, hats, snares and flams. */
+function steadyFlamTrack() {
+  const sampleRate = 44100;
+  const period = 0.4;
+  const first = 0.4;
+  const samples = new Float32Array(sampleRate * 60);
+  const rand = mulberry32(1234);
+  const add = (start: number, length: number, f: (t: number, i: number) => number) => {
+    const s0 = Math.round(start * sampleRate);
+    for (let i = 0; i < length && s0 + i < samples.length; i++) samples[s0 + i]! += f(i / sampleRate, i);
+  };
+  const noise = () => rand() * 2 - 1;
+  const kickTimes: number[] = [];
+  for (let i = 0; first + i * period + 0.2 < 60; i++) {
+    const t = first + i * period;
+    kickTimes.push(t);
+    // low decaying sine, ~90 Hz, ~150 ms
+    add(t, Math.round(0.15 * sampleRate), (tt) => 0.8 * Math.min(1, tt * 1000) * Math.exp(-tt / 0.05) * Math.sin(2 * Math.PI * 90 * tt));
+    // noise snare on beats 2 and 4
+    if (i % 4 === 1 || i % 4 === 3) add(t, Math.round(0.12 * sampleRate), (tt) => 0.35 * Math.exp(-tt / 0.04) * noise());
+    // flam: an extra short burst 20 ms after every third beat
+    if (i % 3 === 0) add(t + 0.02, Math.round(0.012 * sampleRate), (tt) => 0.3 * Math.exp(-tt / 0.004) * noise());
+  }
+  // hats on every eighth note, high-passed by differencing the noise
+  for (let j = 0; first + j * (period / 2) + 0.1 < 60; j++) {
+    let prev = 0;
+    add(first + j * (period / 2), Math.round(0.015 * sampleRate), (tt) => {
+      const n = noise();
+      const v = 0.08 * Math.exp(-tt / 0.004) * (n - prev);
+      prev = n;
+      return v;
+    });
+  }
+  return { samples, sampleRate, kickTimes };
+}
+
+describe("a steady 150 BPM track with flams", () => {
+  const track = steadyFlamTrack();
+  const result = analyzeViaIndex(track.samples, track.sampleRate);
+  const beatTimes = result.beats.map((b) => b.time);
+
+  test("every beat-to-beat interval is within 1% of 0.4 s", () => {
+    expect(beatTimes.length).toBeGreaterThan(100);
+    const bad: string[] = [];
+    for (let i = 1; i < beatTimes.length; i++) {
+      const d = beatTimes[i]! - beatTimes[i - 1]!;
+      if (Math.abs(d - 0.4) > 0.004) bad.push(`#${i} at ${beatTimes[i]!.toFixed(3)}s: ${(d * 1000).toFixed(1)} ms`);
+    }
+    expect(bad.slice(0, 8)).toEqual([]);
+  });
+
+  test("every reported tempo value is between 149.5 and 150.5 BPM", () => {
+    expect(result.tempo.bpm.length).toBeGreaterThan(0);
+    const bad = result.tempo.bpm.filter((b) => !(b >= 149.5 && b <= 150.5));
+    expect(bad.slice(0, 8)).toEqual([]);
+  });
+
+  test("has exactly one steady segment, at 150 BPM +/- 0.3", () => {
+    const segments = (result.tempo as { segments?: Segment[] }).segments ?? [];
+    const steady = segments.filter((s) => s.steady);
+    expect(steady).toHaveLength(1);
+    expect(Math.abs(steady[0]!.bpm - 150)).toBeLessThanOrEqual(0.3);
+  });
+
+  test("beats line up with the kicks", () => {
+    const report = matchViaIndex(beatTimes, track.kickTimes, 0.03);
+    console.info("flam track beats", { detected: beatTimes.length, truth: track.kickTimes.length, f1: report.f1, meanAbsError: report.meanAbsError });
+    expect(report.f1).toBeGreaterThan(0.95);
+  });
+});
+
+describe("long recordings", () => {
+  test("a recording with at least 150,000 spectral frames does not crash", { timeout: 120_000 }, () => {
+    // 8 kHz with hop 32 reaches 150,000 frames in ~10 minutes of audio, using far less memory
+    // than 13 minutes at 44.1 kHz with the default hop of 256.
+    const sampleRate = 8000;
+    const hop = 32;
+    const seconds = 620;
+    const samples = new Float32Array(sampleRate * seconds);
+    expect(Math.ceil(samples.length / hop)).toBeGreaterThanOrEqual(150_000);
+    const rand = mulberry32(99);
+    for (let i = 0; i < samples.length; i++) samples[i] = (rand() * 2 - 1) * 0.005;
+    const clickLength = Math.round(0.01 * sampleRate);
+    for (let t = 0.5; t < seconds - 0.1; t += 0.5) {
+      const s0 = Math.round(t * sampleRate);
+      for (let i = 0; i < clickLength; i++) samples[s0 + i]! += 0.6 * Math.exp(-i / (0.002 * sampleRate)) * Math.sin((2 * Math.PI * 1000 * i) / sampleRate);
+    }
+    const result = analyzeViaIndex(samples, sampleRate, { spectral: { hop } });
+    expect(result.duration).toBeCloseTo(seconds, 0);
+    expect(Array.isArray(result.beats)).toBe(true);
+  });
 });
