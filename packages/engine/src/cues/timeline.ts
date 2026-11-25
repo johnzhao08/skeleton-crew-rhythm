@@ -24,14 +24,14 @@ export class CueTimeline {
   private readonly edges: CueEvent[];
 
   constructor(cues: readonly CompiledCue[]) {
-    this.cues = [...cues].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+    this.cues = [...cues].sort((a, b) => a.start - b.start || compareIds(a.id, b.id));
     const edges: CueEvent[] = [];
     for (const cue of this.cues) {
       edges.push({ type: "start", cue, time: cue.start });
       if (!cue.instant) edges.push({ type: "end", cue, time: cue.end });
     }
     // Ends before starts at the same time so a back-to-back chain hands over cleanly.
-    edges.sort((a, b) => a.time - b.time || (a.type === b.type ? a.cue.id.localeCompare(b.cue.id) : a.type === "end" ? -1 : 1));
+    edges.sort((a, b) => a.time - b.time || (a.type === b.type ? compareIds(a.cue.id, b.cue.id) : a.type === "end" ? -1 : 1));
     this.edges = edges;
   }
 
@@ -47,12 +47,13 @@ export class CueTimeline {
     return out;
   }
 
-  /** Edges with from < time <= to. */
-  edgesBetween(from: number, to: number): CueEvent[] {
+  /** Edges with from < time <= to, or from <= time <= to when `includeFrom` is set. */
+  edgesBetween(from: number, to: number, includeFrom = false): CueEvent[] {
     const out: CueEvent[] = [];
     let i = lowerBound(this.edges, from);
     for (; i < this.edges.length && this.edges[i]!.time <= to; i++) {
-      if (this.edges[i]!.time > from) out.push(this.edges[i]!);
+      const time = this.edges[i]!.time;
+      if (time > from || (includeFrom && time === from)) out.push(this.edges[i]!);
     }
     return out;
   }
@@ -73,15 +74,21 @@ export class CueTimeline {
   }
 }
 
+/** Plain UTF-16 code-unit order, so tie order does not depend on the runtime locale. */
+function compareIds(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Index of the first edge with time >= t. */
 function lowerBound(edges: CueEvent[], t: number): number {
   let lo = 0;
   let hi = edges.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (edges[mid]!.time <= t) lo = mid + 1;
+    if (edges[mid]!.time < t) lo = mid + 1;
     else hi = mid;
   }
-  return Math.max(0, lo - 1);
+  return lo;
 }
 
 export interface CueUpdate {
@@ -94,12 +101,16 @@ export interface CueUpdate {
 
 /**
  * Stateful runner that turns song positions into fired edges for one-shot
- * effects. A jump backwards (or further than `maxStep`, off by default, so a
- * render hitch still fires what it skipped) is treated as a seek:
+ * effects. A jump backwards, or a forward step longer than `maxStep`
+ * (default 1 s, so a render hitch still fires what it skipped; pass
+ * `Infinity` to never treat forward motion as a seek), is a seek:
  * the active state is reconstructed and skipped one-shots do not fire.
+ * Edges exactly at a seek point fire on the next forward update.
  */
 export class CuePlayer {
   private last: number | null = null;
+  /** True after a seek until playback moves forward, so edges at the seek point still fire. */
+  private fromSeek = false;
 
   constructor(
     readonly timeline: CueTimeline,
@@ -112,13 +123,17 @@ export class CuePlayer {
 
   seek(t: number): CueUpdate {
     this.last = t;
+    this.fromSeek = true;
     return { fired: [], active: this.timeline.activeAt(t), seeked: true };
   }
 
   update(t: number): CueUpdate {
-    const maxStep = this.options.maxStep ?? Infinity;
-    if (this.last === null || t < this.last || t - this.last > maxStep) return this.seek(t);
-    const fired = this.timeline.edgesBetween(this.last, t);
+    const maxStep = this.options.maxStep ?? 1;
+    // 1 ns tolerance: a step of exactly maxStep must not become a seek through float rounding.
+    if (this.last === null || t < this.last || t - this.last > maxStep + 1e-9) return this.seek(t);
+    if (t === this.last) return { fired: [], active: this.timeline.activeAt(t), seeked: false };
+    const fired = this.timeline.edgesBetween(this.last, t, this.fromSeek);
+    this.fromSeek = false;
     this.last = t;
     return { fired, active: this.timeline.activeAt(t), seeked: false };
   }
