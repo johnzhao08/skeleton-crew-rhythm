@@ -283,3 +283,15 @@ describe("normalizeChart: marker repairs", () => {
   });
 });
 
+
+describe("normalizeChart: deeply nested odd values", () => {
+  test("a marker origin nested 10,000 arrays deep is coerced without throwing", () => {
+    let deep: unknown = "x";
+    for (let i = 0; i < 10_000; i++) deep = [deep];
+    const input = { format: "skeleton-crew.chart", version: 1, recording: { name: "", sha256: "", byteLength: 0, duration: 1 }, onsets: [{ id: "o", kind: "onset", time: 0.5, strength: 1, origin: deep }], beats: [], cues: [] };
+    let r!: ReturnType<typeof normalizeChart>;
+    expect(() => (r = normalizeChart(input))).not.toThrow();
+    expect(r.chart.onsets[0]!.origin).toBe("manual");
+    expect(r.changes.some((c) => c.path === "/onsets/0/origin")).toBe(true);
+  });
+});
