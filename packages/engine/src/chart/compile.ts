@@ -143,6 +143,7 @@ export function compileChart(chart: Chart): CompiledChart {
 
   // Meter
   const meterMarks: Array<{ markerId: string; time: number; beatsPerBar: number }> = [];
+  const seenMeter = new Set<string>();
   if (chart.meter !== undefined && !Array.isArray(chart.meter)) err("invalid-meter", "Chart meter is not an array");
   for (const [i, e] of asList(chart.meter).entries()) {
     const id = isObject(e) && typeof e.markerId === "string" ? e.markerId : undefined;
@@ -151,6 +152,12 @@ export function compileChart(chart: Chart): CompiledChart {
       fail("needs a markerId");
       continue;
     }
+    // The first entry on a marker claims it, even if it turns out invalid.
+    if (seenMeter.has(id)) {
+      fail("is on the same marker as an earlier entry");
+      continue;
+    }
+    seenMeter.add(id);
     const m = markers.get(id);
     if (!m || m.kind !== "beat") {
       fail("does not name a beat marker");
@@ -159,10 +166,6 @@ export function compileChart(chart: Chart): CompiledChart {
     const bpb = e.beatsPerBar;
     if (typeof bpb !== "number" || !Number.isInteger(bpb) || bpb < 1 || bpb > 32) {
       fail(`has beatsPerBar ${describe(bpb)}, which is not an integer from 1 to 32`);
-      continue;
-    }
-    if (meterMarks.some((x) => x.markerId === id)) {
-      fail("is on the same marker as an earlier entry");
       continue;
     }
     meterMarks.push({ markerId: id, time: m.time, beatsPerBar: bpb });
