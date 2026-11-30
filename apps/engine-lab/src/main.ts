@@ -17,6 +17,7 @@ import {
   makeFrames,
   matchEvents,
   matchRecording,
+  mergeMarkers,
   moveMarker,
   nearestMarker,
   OutputWatcher,
@@ -29,6 +30,7 @@ import {
   sniffAudioFormat,
   SoundScheduler,
   suggestVisualOffsetMs,
+  tempoAt,
   TapTest,
   Transport,
   visualSongTime,
@@ -71,6 +73,8 @@ interface Track {
 }
 let track: Track | null = null;
 let analysis: AnalysisResult | null = null;
+/** Tempo hint (BPM) for the current analysis, set by the ×2 / ÷2 buttons; undefined lets the engine choose. */
+let tempoHint: number | undefined;
 let chart: Chart | null = null;
 let compiled: CompiledChart | null = null;
 let timeline: CueTimeline | null = null;
@@ -110,12 +114,28 @@ async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): P
   waveform.setAudio(mono, buffer.sampleRate);
   $("track-info").textContent = `${name} · ${fmt(buffer.duration, 2)} s · ${buffer.sampleRate} Hz · ${buffer.numberOfChannels} ch · sha256 ${recording.sha256.slice(0, 12)}…`;
 
+  tempoHint = undefined;
+  analyze();
+
+  chart = createChart(recording, { title: name, beats: analysis!.beats, onsets: analysis!.onsets, cues: [] });
+  selectedId = null;
+  viewStart = 0;
+  onChartChanged();
+  for (const id of ["play", "rewind", "cue-flash", "cue-example", "cue-all-onsets", "export", "run-start"]) $<HTMLButtonElement>(id).disabled = false;
+}
+
+/** Analyse the loaded track with the current tempo hint and show the stats. */
+function analyze(): void {
+  if (!track) return;
+  const { mono, buffer, truth } = track;
   const t0 = performance.now();
-  analysis = analyzeRecording(mono, buffer.sampleRate);
+  analysis = analyzeRecording(mono, buffer.sampleRate, tempoHint !== undefined ? { tempoHint } : {});
   const ms = performance.now() - t0;
   const bpms = analysis.tempo.bpm;
+  const candidates = analysis.tempo.candidates;
   const lines = [
     `Analysis ${ms.toFixed(0)} ms · ${analysis.onsets.length} onsets · ${analysis.beats.length} beats · tempo ${Math.min(...bpms).toFixed(1)}–${Math.max(...bpms).toFixed(1)} BPM`,
+    `Global tempo ${candidates[0] ? `${candidates[0].bpm.toFixed(1)} BPM` : "—"} (${tempoHint !== undefined ? `hint ${tempoHint.toFixed(1)} BPM` : "no hint"}) · candidates ${candidates.map((c) => `${c.bpm.toFixed(1)} (${c.score.toFixed(2)})`).join(", ") || "none"}`,
   ];
   if (truth) {
     const loud = [...new Set(truth.hits.filter((h) => h.instrument !== "hat").map((h) => h.time))];
@@ -128,13 +148,34 @@ async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): P
     );
   }
   $("analysis-info").textContent = lines.join("\n");
-
-  chart = createChart(recording, { title: name, beats: analysis.beats, onsets: analysis.onsets, cues: [] });
-  selectedId = null;
-  viewStart = 0;
-  onChartChanged();
-  for (const id of ["play", "rewind", "cue-flash", "cue-example", "cue-all-onsets", "export", "run-start"]) $<HTMLButtonElement>(id).disabled = false;
+  $<HTMLButtonElement>("tempo-double").disabled = !candidates.length;
+  $<HTMLButtonElement>("tempo-half").disabled = !candidates.length;
+  $<HTMLButtonElement>("tempo-reset").disabled = tempoHint === undefined;
 }
+
+/** Re-analyse with a new hint and merge the fresh markers into the chart, so edits and marker ids survive. */
+function reanalyze(hint: number | undefined): void {
+  if (!track || !chart) return;
+  tempoHint = hint;
+  analyze();
+  const merged = mergeMarkers([...chart.beats, ...chart.onsets], [...analysis!.beats, ...analysis!.onsets]);
+  chart.beats = merged.markers.filter((m) => m.kind === "beat");
+  chart.onsets = merged.markers.filter((m) => m.kind === "onset");
+  if (selectedId && !merged.markers.some((m) => m.id === selectedId)) selectedId = null;
+  log(`re-analysed ${hint !== undefined ? `with tempo hint ${hint.toFixed(1)} BPM` : "without a tempo hint"}: ${merged.removed.length} markers removed, ${merged.added.length} added, ${merged.matched} kept`);
+  onChartChanged();
+}
+
+const globalBpm = () => analysis?.tempo.candidates[0]?.bpm;
+$("tempo-double").onclick = () => {
+  const bpm = globalBpm();
+  if (bpm !== undefined) reanalyze(bpm * 2);
+};
+$("tempo-half").onclick = () => {
+  const bpm = globalBpm();
+  if (bpm !== undefined) reanalyze(bpm / 2);
+};
+$("tempo-reset").onclick = () => reanalyze(undefined);
 
 $("load-demo").onclick = async () => {
   const truth = generateDemoTrack({ sampleRate: 44100 });
@@ -783,7 +824,9 @@ function frame(): void {
       truthBeats: track.truth?.beats,
     });
     $("time").textContent = `${fmt(heard)} s`;
-    $("bpm").textContent = compiled?.grid ? `${compiled.grid.bpmAt(heard).toFixed(1)} BPM · beat ${compiled.grid.beatAt(heard).toFixed(2)}` : "";
+    const tempo = analysis ? tempoAt(analysis.tempo.segments, heard) : undefined;
+    const tempoText = !tempo ? "—" : tempo.steady ? `${tempo.bpm.toFixed(1)} BPM` : `~${Math.round(tempo.bpm)} BPM (free tempo)`;
+    $("bpm").textContent = compiled?.grid ? `${tempoText} · beat ${compiled.grid.beatAt(heard).toFixed(2)}` : tempoText;
     const active = timeline?.activeAt(visual) ?? [];
     $("active").textContent = active.length ? active.map((a) => `${a.cue.id} (${a.cue.kind}) ${(a.progress * 100).toFixed(0)}%`).join(" · ") : "No active cues.";
   }
