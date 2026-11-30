@@ -248,3 +248,81 @@ describe("segmentAt and tempoAt", () => {
     expect(tempoAt([], 5)).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Related hints on a track with several tempo segments (120 BPM, then 100 BPM,
+// then an accelerando 100 -> 130 BPM). The hinted result must be the unhinted
+// grid scaled coherently: one subdivision phase for the whole track, no
+// duplicate or out-of-order beats at segment boundaries, and endpoint tempos
+// that match the beats actually kept.
+function multiSegmentBeats() {
+  const beats: number[] = [];
+  let t = 0.5;
+  while (t < 20) {
+    beats.push(t);
+    t += 0.5;
+  }
+  while (t < 40) {
+    beats.push(t);
+    t += 0.6;
+  }
+  while (t < 59.5) {
+    beats.push(t);
+    const bpm = 100 + (30 * (t - 40)) / 20;
+    t += 60 / bpm;
+  }
+  return beats;
+}
+
+describe("related tempo hints on a multi-segment track", () => {
+  const beats = multiSegmentBeats();
+  const samples = drumTrack(beats, 60);
+  const plain = analyzeRecording(samples, SAMPLE_RATE);
+  const global = plain.tempo.candidates[0]!.bpm;
+  const plainTimes = plain.beats.map((b) => b.time);
+  const near = (a: number, list: readonly number[], tol = 0.002) => list.some((b) => Math.abs(a - b) <= tol);
+
+  test.each([
+    { factor: 0.5, label: "half" },
+    { factor: 1 / 3, label: "third" },
+    { factor: 2, label: "double" },
+    { factor: 3, label: "triple" },
+  ])("$label: beats are ordered, inside the recording, and scale the unhinted grid coherently", ({ factor }) => {
+    const hinted = analyzeRecording(samples, SAMPLE_RATE, { tempoHint: global * factor });
+    const times = hinted.beats.map((b) => b.time);
+    for (let i = 1; i < times.length; i++) expect(times[i]!).toBeGreaterThan(times[i - 1]!);
+    for (const x of times) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThan(60);
+    }
+    if (factor < 1) {
+      const m = Math.round(1 / factor);
+      // Every kept beat is an unhinted beat, and consecutive kept beats are exactly m unhinted beats apart.
+      const idx = times.map((x) => plainTimes.findIndex((p) => Math.abs(p - x) <= 0.002));
+      expect(idx.every((i) => i >= 0)).toBe(true);
+      for (let i = 1; i < idx.length; i++) expect(idx[i]! - idx[i - 1]!).toBe(m);
+    } else {
+      // Every unhinted beat is kept, and between consecutive unhinted beats there are exactly factor - 1 new beats.
+      for (const p of plainTimes) expect(near(p, times)).toBe(true);
+      const firstP = plainTimes[0]!;
+      const lastP = plainTimes[plainTimes.length - 1]!;
+      const inside = times.filter((x) => x >= firstP - 0.002 && x <= lastP + 0.002);
+      expect(inside.length).toBe((plainTimes.length - 1) * factor + 1);
+    }
+  });
+
+  test.each([0.5, 2])("factor %s: segment endpoint tempos match tempoAt of the unhinted result at the kept endpoints", (factor) => {
+    const hinted = analyzeRecording(samples, SAMPLE_RATE, { tempoHint: global * factor });
+    for (const s of hinted.tempo.segments.filter((x) => x.steady && x.bpmEnd !== undefined)) {
+      const atStart = tempoAt(plain.tempo.segments, s.start);
+      const atEnd = tempoAt(plain.tempo.segments, s.end);
+      if (atStart) expect(s.bpm).toBeCloseTo(atStart.bpm * factor, 0);
+      if (atEnd) expect(s.bpmEnd!).toBeCloseTo(atEnd.bpm * factor, 0);
+    }
+  });
+
+  test("an unrelated hint uses the hinted search", () => {
+    const hinted = analyzeRecording(samples, SAMPLE_RATE, { tempoHint: global * 0.8 });
+    expect(Math.abs(hinted.tempo.candidates[0]!.bpm / (global * 0.8) - 1)).toBeLessThanOrEqual(0.06);
+  });
+});
