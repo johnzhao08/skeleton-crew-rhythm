@@ -6,13 +6,25 @@ export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisResult 
 export { trackBeats, type BeatTrackOptions, type BeatTrackResult, type TempoCurve, type TempoSegment } from "./analysis/beats.ts";
 export { detectOnsets, refineOnset, type OnsetOptions } from "./analysis/onsets.ts";
 export { spectralFlux, type SpectralFlux, type SpectralFluxOptions } from "./analysis/spectral.ts";
-export { addMarker, moveMarker, nearestMarker, removeMarker, sortMarkers, type Band, type Marker, type MarkerKind } from "./analysis/markers.ts";
+export {
+  addMarker,
+  mergeMarkers,
+  moveMarker,
+  nearestMarker,
+  removeMarker,
+  sortMarkers,
+  type Band,
+  type Marker,
+  type MarkerKind,
+  type MergeResult,
+} from "./analysis/markers.ts";
 export { matchEvents, type MatchReport } from "./analysis/evaluate.ts";
 
 // Chart
 export * from "./chart/types.ts";
 export { ChartError, compileChart, compileChartOrThrow, targetsFromCues, type CompiledChart } from "./chart/compile.ts";
 export { createChart, describeRecording, matchRecording, parseChart, serializeChart, sha256Hex, type RecordingMatch } from "./chart/serialize.ts";
+export { reanchor } from "./chart/edit.ts";
 export { sha256HexSync } from "./chart/sha256.ts";
 
 // Cues
