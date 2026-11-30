@@ -1,6 +1,7 @@
 import type { Marker } from "../analysis/markers.ts";
 import type { Target } from "../input/judge.ts";
 import { BeatGrid } from "../tempo/beatGrid.ts";
+import { checkCueKind, type CueKindRegistry } from "./kinds.ts";
 import { CHART_FORMAT, CHART_VERSION, type Anchor, type Chart, type CompiledCue, type Cue, type Issue } from "./types.ts";
 
 export interface CompiledChart {
@@ -11,6 +12,13 @@ export interface CompiledChart {
   byId: Map<string, CompiledCue>;
   issues: Issue[];
   ok: boolean;
+}
+
+export interface CompileOptions {
+  /** App-registered cue kinds; when given, each cue is checked against its kind. */
+  kinds?: CueKindRegistry;
+  /** With `kinds`, an unknown kind is an error and the cue is excluded instead of a warning. */
+  strictKinds?: boolean;
 }
 
 export class ChartError extends Error {
@@ -83,7 +91,7 @@ function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reaso
  * Resolve every cue to absolute song time and validate the chart. Never throws,
  * even for unchecked JSON; check `ok`. Use `compileChartOrThrow` before playback.
  */
-export function compileChart(chart: Chart): CompiledChart {
+export function compileChart(chart: Chart, options: CompileOptions = {}): CompiledChart {
   const issues: Issue[] = [];
   const err = (code: string, message: string, extra: Partial<Issue> = {}) =>
     issues.push({ severity: "error", code, message, ...extra });
@@ -155,9 +163,31 @@ export function compileChart(chart: Chart): CompiledChart {
     cueById.set(c.id, c);
   }
 
+  // Kind checks. Excluded cues are marked failed below so dependents report the dependency.
+  const kindData = new Map<Cue, Record<string, unknown>>();
+  const excluded = new Set<string>();
+  if (options.kinds) {
+    for (const c of validCues) {
+      const def = options.kinds.get(c.kind);
+      if (!def) {
+        const message = `Cue ${c.id} has unknown kind ${JSON.stringify(c.kind)}`;
+        if (options.strictKinds) {
+          err("unknown-kind", message, { cueId: c.id });
+          excluded.add(c.id);
+        } else warn("unknown-kind", message, { cueId: c.id });
+        continue;
+      }
+      const { data, problems } = checkCueKind(def, c);
+      for (const p of problems) err("invalid-data", `Cue ${c.id} ${p}`, { cueId: c.id });
+      if (problems.length) excluded.add(c.id);
+      else kindData.set(c, data);
+    }
+  }
+
   const resolved = new Map<string, { start: number; end: number } | null>();
   // Rejected cues count as failed, so cues relative to them report the dependency.
   for (const id of rejected) if (!cueById.has(id)) resolved.set(id, null);
+  for (const id of excluded) resolved.set(id, null);
   const visiting = new Set<string>();
 
   type Span = { start: number; end: number } | null;
@@ -275,7 +305,7 @@ export function compileChart(chart: Chart): CompiledChart {
       instant: r.end === r.start,
       judged: c.judged ?? false,
       beat: grid ? grid.beatAt(r.start) : NaN,
-      data: c.data ?? {},
+      data: kindData.get(c) ?? c.data ?? {},
       ...(c.lane === undefined ? {} : { lane: c.lane }),
     });
   }
@@ -304,8 +334,8 @@ export function targetsFromCues(cues: readonly CompiledCue[]): Target[] {
   return cues.filter((c) => c.judged).map((c) => (c.lane === undefined ? { id: c.id, time: c.start } : { id: c.id, time: c.start, lane: c.lane }));
 }
 
-export function compileChartOrThrow(chart: Chart): CompiledChart {
-  const compiled = compileChart(chart);
+export function compileChartOrThrow(chart: Chart, options: CompileOptions = {}): CompiledChart {
+  const compiled = compileChart(chart, options);
   if (!compiled.ok) throw new ChartError(compiled.issues);
   return compiled;
 }
