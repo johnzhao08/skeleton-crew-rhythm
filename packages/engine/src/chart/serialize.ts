@@ -1,3 +1,4 @@
+import { sha256HexSync } from "./sha256.ts";
 import { CHART_FORMAT, CHART_VERSION, type Chart, type RecordingRef } from "./types.ts";
 
 export function createChart(recording: RecordingRef, init: Partial<Omit<Chart, "format" | "version" | "recording">> = {}): Chart {
@@ -50,20 +51,29 @@ export function parseChart(json: string): Chart {
   };
 }
 
-/** SHA-256 hex of file bytes (WebCrypto; works in browsers and Node 20+). */
+/** SHA-256 hex of file bytes. Uses WebCrypto when present (secure contexts, Node 20+), otherwise a pure implementation. */
 export async function sha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string> {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  const digest = await crypto.subtle.digest("SHA-256", view as Uint8Array<ArrayBuffer>);
+  const subtle = (globalThis.crypto as Crypto | undefined)?.subtle;
+  if (!subtle?.digest) return sha256HexSync(view);
+  const digest = await subtle.digest("SHA-256", view as Uint8Array<ArrayBuffer>);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function describeRecording(name: string, bytes: ArrayBuffer | Uint8Array, duration: number, src?: string): Promise<RecordingRef> {
+export async function describeRecording(
+  name: string,
+  bytes: ArrayBuffer | Uint8Array,
+  duration: number,
+  src?: string,
+  decoded?: { sampleRate: number; frames: number },
+): Promise<RecordingRef> {
   return {
     name,
     sha256: await sha256Hex(bytes),
     byteLength: bytes.byteLength,
     duration: Math.round(duration * 1e6) / 1e6,
     ...(src ? { src } : {}),
+    ...(decoded ? { sampleRate: decoded.sampleRate, frames: decoded.frames } : {}),
   };
 }
 
@@ -73,6 +83,18 @@ export type RecordingMatch = { ok: true } | { ok: false; reason: string };
 export function matchRecording(expected: RecordingRef, actual: RecordingRef): RecordingMatch {
   if (expected.sha256 && actual.sha256 && expected.sha256 !== actual.sha256) {
     return { ok: false, reason: `Audio file differs from the chart's recording (${expected.name})` };
+  }
+  // Same file, same rate: frame counts are exact, so any gap means the decoder kept or trimmed encoder padding differently.
+  if (expected.frames !== undefined && actual.frames !== undefined && expected.sampleRate !== undefined && expected.sampleRate === actual.sampleRate) {
+    const diff = Math.abs(expected.frames - actual.frames);
+    if (diff > 1) {
+      const ms = ((diff / expected.sampleRate) * 1000).toFixed(1);
+      return {
+        ok: false,
+        reason: `Decoded length differs from the chart's by ${diff} frames (${ms} ms); this browser's decoder handles encoder padding differently`,
+      };
+    }
+    return { ok: true };
   }
   if (Math.abs(expected.duration - actual.duration) > 0.05) {
     return { ok: false, reason: `Duration ${actual.duration.toFixed(2)} s does not match chart's ${expected.duration.toFixed(2)} s` };
