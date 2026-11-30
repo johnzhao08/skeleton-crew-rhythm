@@ -368,3 +368,26 @@ describe("targetsFromCues holds", () => {
     ]);
   });
 });
+
+describe("overlapping holds on one key", () => {
+  test("a release shared by two holds stays available after the first hold is final", () => {
+    const targets = [
+      { id: "a", time: 1.0, release: 2.0 },
+      { id: "b", time: 1.5, release: 3.0 },
+    ];
+    const s = new JudgementSession(targets, cal);
+    s.record("Space", 0, 1.0);
+    s.record("Space", 0, 1.5);
+    const up = s.release("Space", 0, 2.03);
+    s.advance(2.25);
+    expect(s.isFinal("a")).toBe(true);
+    const verdictB = () => s.judgements().find((j) => j.targetId === "b")!.release;
+    expect(verdictB()?.verdict).toBe("broken");
+    s.advance(2.5);
+    expect(verdictB()?.verdict).toBe("broken");
+    expect(verdictB()?.inputId).toBe(up.id);
+    s.advance(3.5);
+    expect(s.isFinal("b")).toBe(true);
+    expect(verdictB()?.verdict).toBe("broken");
+  });
+});
