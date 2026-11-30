@@ -279,3 +279,20 @@ describe("normalizeChart: cue repairs", () => {
   });
 });
 
+
+describe("normalizeChart: bar anchors and holds", () => {
+  test("a valid bar anchor is kept, a bar anchor with a string bar is coerced", () => {
+    const input = {
+      format: "skeleton-crew.chart", version: 1, recording: { name: "", sha256: "", byteLength: 0, duration: 30 }, beats: [], onsets: [],
+      cues: [
+        { id: "a", kind: "x", at: { type: "bar", bar: 2, beat: 3 } },
+        { id: "b", kind: "x", at: { type: "bar", bar: "4" } },
+        { id: "c", kind: "x", at: { type: "bar", bar: "nope" } },
+      ],
+    };
+    const r = normalizeChart(input);
+    expect(r.chart.cues.map((c) => c.id)).toEqual(["a", "b"]);
+    expect(r.chart.cues[0]!.at).toEqual({ type: "bar", bar: 2, beat: 3 });
+    expect(r.chart.cues[1]!.at).toEqual({ type: "bar", bar: 4 });
+  });
+});
