@@ -63,7 +63,13 @@ export function analyzeInWorker(
       const msg = e.data as Partial<AnalysisResponse> | null;
       if (typeof msg !== "object" || msg === null || msg.id !== id) return;
       if (msg.type === "progress") {
-        onProgress?.({ stage: msg.stage!, fraction: msg.fraction! });
+        try {
+          onProgress?.({ stage: msg.stage!, fraction: msg.fraction! });
+        } catch (error) {
+          // A throwing callback ends this request instead of escaping the event listener.
+          worker.removeEventListener("message", listener);
+          reject(error);
+        }
       } else if (msg.type === "result") {
         worker.removeEventListener("message", listener);
         resolve(msg.result!);
