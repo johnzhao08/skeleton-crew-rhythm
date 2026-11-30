@@ -4,7 +4,8 @@ export { BarMap } from "./tempo/barMap.ts";
 
 // Analysis
 export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisResult } from "./analysis/analyze.ts";
-export { trackBeats, type BeatTrackOptions, type BeatTrackResult, type TempoCurve, type TempoSegment } from "./analysis/beats.ts";
+export { trackBeats, type BeatTrackOptions, type BeatTrackResult, type TempoCandidate, type TempoCurve, type TempoSegment } from "./analysis/beats.ts";
+export { segmentAt, tempoAt } from "./analysis/tempo.ts";
 export { detectOnsets, refineOnset, type OnsetOptions } from "./analysis/onsets.ts";
 export { spectralFlux, type SpectralFlux, type SpectralFluxOptions } from "./analysis/spectral.ts";
 export {
