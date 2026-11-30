@@ -161,6 +161,15 @@ describe("RhythmRuntime: sounds and cue edges", () => {
     expect(fired).toEqual(["new"]);
   });
 
+  test("play(from) plays no sound for a cue inside the start-delay pre-roll before from", async () => {
+    const rt = makeRuntime();
+    const log = soundLog();
+    const from = 3;
+    rt.setChart(chartOf([cue("pre", from - rt.transport.startDelay / 2), cue("on", from + 0.2)]), log.soundFor);
+    await rt.play(from);
+    advance(1, () => rt.frame());
+    expect(log.ids()).toEqual(["on"]);
+  });
 });
 
 describe("RhythmRuntime: seek", () => {
