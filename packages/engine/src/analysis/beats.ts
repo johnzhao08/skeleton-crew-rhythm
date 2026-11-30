@@ -104,7 +104,7 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     if (plain?.finish && factor !== undefined) {
       const candidates = trackPieces(sf, options, true)?.candidates ?? [];
       const maxBpm = Math.max(options.maxBpm ?? 190, hint * (1 + HINT_RANGE));
-      return plain.finish(scalePieces(plain.pieces, factor, plain.strengthAt), factor, 0.25 * (60 / maxBpm), candidates);
+      return plain.finish(scalePieces(plain.pieces, factor, plain.strengthAt, plain.duration, plain.minGap), factor, 0.25 * (60 / maxBpm), candidates);
     }
   }
   const tracked = trackPieces(sf, options, false);
@@ -118,6 +118,8 @@ interface Tracking {
   strengthAt: (t: number) => number;
   /** Default minimum spacing of reported beats, seconds. */
   minGap: number;
+  /** Recording length in seconds; reported beats lie inside [0, duration). */
+  duration: number;
   /**
    * Steps 8 and 9 on the given pieces: beats and the tempo curve, with the window tempo
    * multiplied by `scale`. Absent when only the candidates were asked for.
@@ -213,7 +215,7 @@ function trackPieces(sf: SpectralFlux, options: BeatTrackOptions, candidatesOnly
   const candidates = tempoCandidates(globalScoreAt, globalLag, lagMin, lagMax, fr);
   const strengthAt = (t: number) => localMax(env, Math.min(n - 1, Math.max(0, Math.round(t * fr))), 3);
   const minGap = 0.25 * (60 / maxBpm);
-  if (candidatesOnly) return { candidates, pieces: [], strengthAt, minGap };
+  if (candidatesOnly) return { candidates, pieces: [], strengthAt, minGap, duration };
 
   // 2. Windowed salience over candidate lags around the global tempo.
   const cands: number[] = [];
@@ -548,7 +550,7 @@ function trackPieces(sf: SpectralFlux, options: BeatTrackOptions, candidatesOnly
       tempo: { times: centres.map(toSec), bpm, segments, candidates },
     };
   };
-  return { candidates, pieces, strengthAt, minGap, finish };
+  return { candidates, pieces, strengthAt, minGap, duration, finish };
 }
 
 /** Largest distance, as a fraction, between a hint and a simple ratio of the unhinted tempo. */
@@ -560,49 +562,77 @@ function relatedFactor(hint: number, bpm: number): number | undefined {
 }
 
 /**
- * Pieces at `factor` times their tempo. For 1/m, each piece keeps every m-th beat, in the
- * phase whose beats have the largest summed envelope strength (ties: the phase holding the
- * first beat). For m, m - 1 beats go between each pair, on the fitted curve when there is one,
- * else evenly spaced, and m - 1 beats extend each end; trackBeats later drops those outside
- * the recording.
+ * Pieces at `factor` times their tempo, scaling the ordered beats of the whole tracking as
+ * trackBeats would report them unhinted (inside [0, duration), at least `minGap` apart).
+ * For 1/m, every m-th beat of that sequence is kept, in the phase whose beats have the largest
+ * summed envelope strength (ties: the phase holding the first beat). For m, m - 1 beats go
+ * between each pair of consecutive beats, on the owning piece's fitted curve when both are in
+ * the same piece, else evenly spaced, and m - 1 beats extend the first and last beat; finish
+ * later drops those outside the recording. Each beat belongs to the piece of the original beat
+ * at or before it, and each steady piece takes its bpm and bpmEnd from its fitted tempo at its
+ * first and last beat.
  */
-function scalePieces(pieces: readonly Piece[], factor: number, strengthAt: (t: number) => number): Piece[] {
-  return pieces.map((p) => {
-    const scaled = {
-      bpm: p.bpm * factor,
-      ...(p.bpmEnd !== undefined ? { bpmEnd: p.bpmEnd * factor } : {}),
-      ...(p.tempoAt ? { tempoAt: (t: number) => p.tempoAt!(t) * factor } : {}),
-    };
-    if (factor < 1) {
-      const m = Math.round(1 / factor);
-      let phase = 0;
-      let best = -Infinity;
-      for (let ph = 0; ph < m; ph++) {
-        let sum = 0;
-        for (let i = ph; i < p.times.length; i += m) sum += strengthAt(p.times[i]!);
-        if (sum > best) {
-          best = sum;
-          phase = ph;
-        }
+function scalePieces(
+  pieces: readonly Piece[],
+  factor: number,
+  strengthAt: (t: number) => number,
+  duration: number,
+  minGap: number,
+): Piece[] {
+  // The unhinted beats in order, each with its piece and index within the piece.
+  const seq: { time: number; piece: number; index: number }[] = [];
+  pieces.forEach((p, pi) =>
+    p.times.forEach((t, index) => {
+      const time = Math.round(t * 1e6) / 1e6;
+      if (time < 0 || time >= duration) return;
+      if (!seq.length || time > seq[seq.length - 1]!.time + minGap) seq.push({ time, piece: pi, index });
+    }),
+  );
+  const out: { time: number; piece: number }[] = [];
+  if (factor < 1) {
+    const m = Math.round(1 / factor);
+    let phase = 0;
+    let best = -Infinity;
+    for (let ph = 0; ph < m; ph++) {
+      let sum = 0;
+      for (let i = ph; i < seq.length; i += m) sum += strengthAt(seq[i]!.time);
+      if (sum > best) {
+        best = sum;
+        phase = ph;
       }
-      return { seg: p.seg, times: p.times.filter((_, i) => i % m === phase), steady: p.steady, ...scaled };
     }
+    for (let i = phase; i < seq.length; i += m) out.push(seq[i]!);
+  } else {
     const m = Math.round(factor);
-    const t = p.times;
-    // Time at fractional beat index x, from the fit or linearly between (or beyond) neighbours.
-    const timeAt = (x: number) => {
-      if (p.at) return p.at(x);
-      const i = Math.min(t.length - 2, Math.max(0, Math.floor(x)));
-      return t[i]! + (x - i) * (t[i + 1]! - t[i]!);
+    // Time a fraction f of the way from beat i to beat j of seq, on the fit when both share a steady piece.
+    const between = (i: number, j: number, f: number) => {
+      const a = seq[i]!;
+      const b = seq[j]!;
+      const at = pieces[a.piece]!.at;
+      if (a.piece === b.piece && at) return at(a.index + f * (b.index - a.index));
+      return a.time + f * (b.time - a.time);
     };
-    if (t.length < 2) return { ...p, ...scaled };
-    const times: number[] = [];
-    for (let j = m - 1; j >= 1; j--) times.push(timeAt(-j / m));
-    for (let i = 0; i < t.length; i++) {
-      times.push(t[i]!);
-      for (let j = 1; j < m; j++) times.push(timeAt(i + j / m));
+    const n = seq.length;
+    if (n >= 2) for (let j = m - 1; j >= 1; j--) out.push({ time: between(0, 1, -j / m), piece: seq[0]!.piece });
+    for (let i = 0; i < n; i++) {
+      out.push(seq[i]!);
+      if (i + 1 < n) for (let j = 1; j < m; j++) out.push({ time: between(i, i + 1, j / m), piece: seq[i]!.piece });
     }
-    return { seg: p.seg, times, steady: p.steady, ...scaled };
+    if (n >= 2) for (let j = 1; j < m; j++) out.push({ time: between(n - 2, n - 1, 1 + j / m), piece: seq[n - 1]!.piece });
+  }
+  return pieces.map((p, pi) => {
+    const times = out.filter((b) => b.piece === pi).map((b) => b.time);
+    const tempo = (t: number) => (p.tempoAt ? p.tempoAt(t) : p.bpm) * factor;
+    const first = times[0];
+    const last = times[times.length - 1];
+    return {
+      seg: p.seg,
+      times,
+      steady: p.steady,
+      bpm: p.tempoAt && first !== undefined ? tempo(first) : p.bpm * factor,
+      ...(p.bpmEnd !== undefined ? { bpmEnd: p.tempoAt && last !== undefined ? tempo(last) : p.bpmEnd * factor } : {}),
+      ...(p.tempoAt ? { tempoAt: tempo } : {}),
+    };
   });
 }
 
