@@ -57,7 +57,7 @@ describe("mergeMarkers", () => {
 
   test("a fresh marker near a manual marker of another kind is kept as a new marker", () => {
     const r = mergeMarkers([manual("o-m1", 1)], [det("b-0001", 1.002)]);
-    expect(summary(r.markers)).toEqual(["b-0001@1.002", "o-m1@1"]);
+    expect(summary(r.markers)).toEqual(["o-m1@1", "b-0001@1.002"]); // time order
     expect(r.added).toEqual(["b-0001"]);
   });
 
