@@ -8,6 +8,18 @@ export interface TapPair {
   rejected: boolean;
 }
 
+/**
+ * Signs that the suggested offset may be unreliable:
+ * - near-early-edge / near-late-edge: the median is within 40 ms of a pairing
+ *   window edge, so some taps may have paired with the wrong click.
+ * - wide-spread: the standard deviation is over 60 ms.
+ * - many-unpaired: with at least 4 taps, under 75% of them paired with a click.
+ */
+export type TapWarning = "near-early-edge" | "near-late-edge" | "wide-spread" | "many-unpaired";
+
+/** Distance (ms) from a window edge within which the median counts as near it. */
+const EDGE_WARNING_MS = 40;
+
 export interface TapAnalysis {
   pairs: TapPair[];
   used: number;
@@ -19,6 +31,7 @@ export interface TapAnalysis {
   suggestedInputOffsetMs: number;
   /** Rough quality: "good" when consistent and enough taps. */
   quality: "good" | "noisy" | "too-few";
+  warnings: TapWarning[];
 }
 
 /** Float tolerance (s): an error within this of a window edge counts as on that edge. */
@@ -73,6 +86,12 @@ export function analyzeTaps(
   const meanMs = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : 0;
   const stdMs = errs.length > 1 ? Math.sqrt(errs.reduce((a, e) => a + (e - meanMs) ** 2, 0) / (errs.length - 1)) : 0;
   const medianMs = median(errs);
+  const earlyLimitMs = earlyLimit * 1000;
+  const warnings: TapWarning[] = [];
+  if (errs.length && medianMs < -earlyLimitMs + EDGE_WARNING_MS) warnings.push("near-early-edge");
+  if (errs.length && medianMs > interval * 1000 - earlyLimitMs - EDGE_WARNING_MS) warnings.push("near-late-edge");
+  if (stdMs > 60) warnings.push("wide-spread");
+  if (taps.length >= 4 && pairs.length < 0.75 * taps.length) warnings.push("many-unpaired");
   return {
     pairs,
     used: errs.length,
@@ -82,10 +101,15 @@ export function analyzeTaps(
     stdMs,
     suggestedInputOffsetMs: Math.round(medianMs),
     quality: errs.length < 8 ? "too-few" : stdMs > 35 ? "noisy" : "good",
+    warnings,
   };
 }
 
-/** Collects taps against a click track using event timestamps. */
+/**
+ * Collects taps against a click track using event timestamps. In "visual" mode
+ * the player taps to flashes instead of clicks, which measures display plus
+ * input delay (see suggestVisualOffsetMs).
+ */
 export class TapTest {
   readonly taps: number[] = [];
   readonly timestamps: number[] = [];
@@ -94,6 +118,7 @@ export class TapTest {
     private readonly clock: SongClock,
     readonly clicks: readonly number[],
     readonly bpm: number,
+    readonly mode: "audio" | "visual" = "audio",
   ) {}
 
   /** Record a tap from an event timestamp (performance.now ms). */
@@ -119,8 +144,18 @@ export class TapTest {
       stdMs: a.stdMs,
       used: a.used,
       rejected: a.rejected,
+      mode: this.mode,
     };
   }
+}
+
+/**
+ * Visual offset from a visual tap test. Tapping to a flash measures display
+ * delay plus input delay; subtracting the input offset leaves the display
+ * delay, which is the visual offset.
+ */
+export function suggestVisualOffsetMs(visualTapMedianMs: number, inputOffsetMs: number): number {
+  return Math.round(visualTapMedianMs - inputOffsetMs);
 }
 
 function median(xs: number[]): number {
