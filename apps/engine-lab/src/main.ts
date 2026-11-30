@@ -10,6 +10,8 @@ import {
   CueTimeline,
   decodeAudio,
   describeRecording,
+  encodeWavPcm16,
+  formatTimingAdvice,
   judgeAtFrameTime,
   JudgementSession,
   makeFrames,
@@ -22,6 +24,7 @@ import {
   replayWithFrames,
   scheduleClick,
   serializeChart,
+  sniffAudioFormat,
   SoundScheduler,
   TapTest,
   Transport,
@@ -94,7 +97,10 @@ let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: nu
 async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): Promise<void> {
   $("track-info").textContent = `Decoding ${name}…`;
   const buffer = await decodeAudio(ctx, bytes);
-  const recording = await describeRecording(name, bytes, buffer.duration);
+  const recording = await describeRecording(name, bytes, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length });
+  const advice = formatTimingAdvice(sniffAudioFormat(bytes));
+  $("format-advice-text").textContent = advice ?? "";
+  $("format-advice").hidden = advice === null;
   const mono = bufferToMono(buffer);
   track = { name, buffer, mono, recording, truth };
   transport.setBuffer(buffer);
@@ -136,6 +142,18 @@ $("load-demo").onclick = async () => {
 $<HTMLInputElement>("file").onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (f) await loadBytes(f.name, await f.arrayBuffer());
+};
+
+$("download-wav").onclick = () => {
+  if (!track) return;
+  const { buffer } = track;
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+  const wav = encodeWavPcm16(channels, buffer.sampleRate);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([wav as Uint8Array<ArrayBuffer>], { type: "audio/wav" }));
+  a.download = `${track.name.replace(/\.[^.]+$/, "")}.wav`;
+  a.click();
+  URL.revokeObjectURL(a.href);
 };
 
 // ---------- Chart ----------
