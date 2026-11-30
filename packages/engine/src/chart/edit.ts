@@ -13,6 +13,10 @@ function anchorTime(a: Anchor, compiled: CompiledChart): number {
       if (!m) throw new Error(`No ${a.type} marker ${a.markerId} in the chart`);
       return m.time;
     }
+    case "bar": {
+      if (!compiled.bars) throw new Error(`Cue anchors to bar ${a.bar} but the chart has no meter`);
+      return compiled.bars.timeAt(a.bar, a.beat ?? 1);
+    }
     case "cue": {
       const c = compiled.byId.get(a.cueId);
       if (!c) throw new Error(`No compiled cue ${a.cueId} in the chart`);

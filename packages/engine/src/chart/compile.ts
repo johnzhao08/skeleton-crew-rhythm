@@ -1,5 +1,6 @@
 import type { Marker } from "../analysis/markers.ts";
 import type { Target } from "../input/judge.ts";
+import { BarMap } from "../tempo/barMap.ts";
 import { BeatGrid } from "../tempo/beatGrid.ts";
 import { checkCueKind, type CueKindRegistry } from "./kinds.ts";
 import { CHART_FORMAT, CHART_VERSION, type Anchor, type Chart, type CompiledCue, type Cue, type Issue } from "./types.ts";
@@ -7,6 +8,8 @@ import { CHART_FORMAT, CHART_VERSION, type Anchor, type Chart, type CompiledCue,
 export interface CompiledChart {
   chart: Chart;
   grid: BeatGrid | null;
+  /** Null without a beat grid or without valid meter marks. */
+  bars: BarMap | null;
   /** Sorted by start, then id. */
   cues: CompiledCue[];
   byId: Map<string, CompiledCue>;
@@ -53,13 +56,15 @@ function isAnchor(a: unknown): boolean {
       return typeof a.markerId === "string";
     case "cue":
       return typeof a.cueId === "string" && (a.edge === undefined || a.edge === "start" || a.edge === "end");
+    case "bar":
+      return Number.isInteger(a.bar) && (a.beat === undefined || (typeof a.beat === "number" && Number.isFinite(a.beat) && a.beat >= 1));
     default:
       return false;
   }
 }
 
 /** Why a cue read from JSON cannot be compiled, or null if its shape is valid. */
-function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reason: string } | null {
+function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number" | "invalid-hold"; reason: string } | null {
   const invalid = (reason: string) => ({ code: "invalid-cue" as const, reason });
   if (!isObject(c)) return invalid("is not an object");
   if (!isName(c.id)) return invalid("has no id");
@@ -75,6 +80,7 @@ function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reaso
   if (c.judged !== undefined && typeof c.judged !== "boolean") return invalid("has a judged flag that is not a boolean");
   if (c.lane !== undefined && !isName(c.lane)) return invalid("has a lane that is not a non-empty string");
   if (c.data !== undefined && !isObject(c.data)) return invalid("has data that is not an object");
+  if (c.hold !== undefined && typeof c.hold !== "boolean") return invalid("has a hold flag that is not a boolean");
   const numbers: Array<[string, boolean, unknown]> = [
     ["offsetBeats", c.offsetBeats !== undefined, c.offsetBeats],
     ["offsetSeconds", c.offsetSeconds !== undefined, c.offsetSeconds],
@@ -84,6 +90,7 @@ function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reaso
   for (const [name, present, value] of numbers) {
     if (present && !Number.isFinite(value)) return { code: "invalid-number", reason: `has a ${name} that is not a finite number` };
   }
+  if (c.hold === true && (c.judged !== true || len === undefined)) return { code: "invalid-hold", reason: "is a hold but is not judged or has no length" };
   return null;
 }
 
@@ -100,7 +107,7 @@ export function compileChart(chart: Chart, options: CompileOptions = {}): Compil
 
   if (!isObject(chart)) {
     err("format", "Chart is not an object");
-    return { chart, grid: null, cues: [], byId: new Map(), issues, ok: false };
+    return { chart, grid: null, bars: null, cues: [], byId: new Map(), issues, ok: false };
   }
   if (chart.format !== CHART_FORMAT) err("format", `Unknown chart format ${describe(chart.format)}`);
   if (chart.version !== CHART_VERSION) err("version", `Unsupported chart version ${describe(chart.version)}`);
@@ -143,6 +150,37 @@ export function compileChart(chart: Chart, options: CompileOptions = {}): Compil
       err("beat-order", "Two beat markers share the same time");
     }
   }
+
+  // Meter
+  const meterMarks: Array<{ markerId: string; time: number; beatsPerBar: number }> = [];
+  const seenMeter = new Set<string>();
+  if (chart.meter !== undefined && !Array.isArray(chart.meter)) err("invalid-meter", "Chart meter is not an array");
+  for (const [i, e] of asList(chart.meter).entries()) {
+    const id = isObject(e) && typeof e.markerId === "string" ? e.markerId : undefined;
+    const fail = (reason: string) => err("invalid-meter", `Meter entry ${id ?? `at meter[${i}]`} ${reason}`, id === undefined ? {} : { markerId: id });
+    if (!isObject(e) || id === undefined) {
+      fail("needs a markerId");
+      continue;
+    }
+    // The first entry on a marker claims it, even if it turns out invalid.
+    if (seenMeter.has(id)) {
+      fail("is on the same marker as an earlier entry");
+      continue;
+    }
+    seenMeter.add(id);
+    const m = markers.get(id);
+    if (!m || m.kind !== "beat") {
+      fail("does not name a beat marker");
+      continue;
+    }
+    const bpb = e.beatsPerBar;
+    if (typeof bpb !== "number" || !Number.isInteger(bpb) || bpb < 1 || bpb > 32) {
+      fail(`has beatsPerBar ${describe(bpb)}, which is not an integer from 1 to 32`);
+      continue;
+    }
+    meterMarks.push({ markerId: id, time: m.time, beatsPerBar: bpb });
+  }
+  const bars = grid && meterMarks.length ? new BarMap(grid, meterMarks.map((x) => ({ beat: Math.round(grid!.beatAt(x.time)), beatsPerBar: x.beatsPerBar }))) : null;
 
   // Cues
   const validCues: Cue[] = [];
@@ -235,6 +273,12 @@ export function compileChart(chart: Chart, options: CompileOptions = {}): Compil
         }
         return a.edge === "end" ? r.end : r.start;
       }
+      case "bar":
+        if (!bars) {
+          err("no-meter", `Cue ${from.id} uses a bar anchor but the chart has no valid meter and beat grid`, { cueId: from.id });
+          return null;
+        }
+        return bars.timeAt(a.bar, a.beat ?? 1);
     }
   }
 
@@ -314,6 +358,8 @@ export function compileChart(chart: Chart, options: CompileOptions = {}): Compil
       beat: grid ? grid.beatAt(r.start) : NaN,
       data: kindData.get(c) ?? c.data ?? {},
       ...(c.lane === undefined ? {} : { lane: c.lane }),
+      ...(bars ? { bar: barOf(bars, r.start) } : {}),
+      ...(c.hold === true ? { hold: true } : {}),
     });
   }
   cues.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -329,6 +375,7 @@ export function compileChart(chart: Chart, options: CompileOptions = {}): Compil
   return {
     chart,
     grid,
+    bars,
     cues,
     byId: new Map(cues.map((c) => [c.id, c])),
     issues,
@@ -336,9 +383,21 @@ export function compileChart(chart: Chart, options: CompileOptions = {}): Compil
   };
 }
 
-/** One judgement target per judged cue, at the cue start and in the cue's lane, in the given order. */
+function barOf(bars: BarMap, t: number): { bar: number; beat: number } {
+  const p = bars.position(t);
+  return { bar: p.bar, beat: p.beat };
+}
+
+/** One judgement target per judged cue, at the cue start and in the cue's lane, in the given order. Holds release at the cue end. */
 export function targetsFromCues(cues: readonly CompiledCue[]): Target[] {
-  return cues.filter((c) => c.judged).map((c) => (c.lane === undefined ? { id: c.id, time: c.start } : { id: c.id, time: c.start, lane: c.lane }));
+  return cues
+    .filter((c) => c.judged)
+    .map((c) => ({
+      id: c.id,
+      time: c.start,
+      ...(c.lane === undefined ? {} : { lane: c.lane }),
+      ...(c.hold === true ? { release: c.end } : {}),
+    }));
 }
 
 export function compileChartOrThrow(chart: Chart, options: CompileOptions = {}): CompiledChart {
