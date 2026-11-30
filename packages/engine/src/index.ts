@@ -2,7 +2,14 @@
 export { BeatGrid } from "./tempo/beatGrid.ts";
 
 // Analysis
-export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisResult } from "./analysis/analyze.ts";
+export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisProgress, type AnalysisResult } from "./analysis/analyze.ts";
+export {
+  analyzeInWorker,
+  createAnalysisHandler,
+  type AnalysisRequest,
+  type AnalysisResponse,
+  type WorkerLike,
+} from "./analysis/workerProtocol.ts";
 export { trackBeats, type BeatTrackOptions, type BeatTrackResult, type TempoCurve, type TempoSegment } from "./analysis/beats.ts";
 export { detectOnsets, refineOnset, type OnsetOptions } from "./analysis/onsets.ts";
 export { spectralFlux, type SpectralFlux, type SpectralFluxOptions } from "./analysis/spectral.ts";
