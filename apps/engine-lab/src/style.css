@@ -60,6 +60,8 @@ th { color: var(--muted); font-weight: 500; }
 .analysis-progress progress { width: 240px; }
 .analysis-progress[hidden] { display: none; }
 .stats { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre-wrap; }
+.tempo-row { align-items: flex-start; }
+.tempo-row .stats { flex: 1; min-width: 0; }
 .advice { font-size: 12px; color: var(--late); }
 .advice[hidden] { display: none; }
 .issue { font-size: 12px; margin: 2px 0; }
