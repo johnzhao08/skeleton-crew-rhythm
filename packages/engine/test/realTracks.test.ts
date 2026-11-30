@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { analyzeRecording } from "../src/index.ts";
 
-// Opt-in: SC_TRACKS="/path/a.f32=150,/path/b.f32=128" where each file is raw little-endian
+// Opt-in: SC_TRACKS="/path/a.f32=150,/path/b.f32=128,/path/a.f32=75:75" (":hint" passes a tempo hint) where each file is raw little-endian
 // float32 mono 44.1 kHz audio. Without it the whole suite is skipped.
 const SAMPLE_RATE = 44100;
 // Node globals are read untyped so the engine tsconfig needs no @types/node.
@@ -11,6 +11,8 @@ const spec = nodeProcess?.env.SC_TRACKS?.trim() ?? "";
 interface TrackSpec {
   path: string;
   bpm: number;
+  /** Optional tempo hint passed to the analysis ("path=bpm:hint"). */
+  hint?: number;
 }
 
 function parseTracks(value: string): TrackSpec[] {
@@ -20,7 +22,8 @@ function parseTracks(value: string): TrackSpec[] {
     .filter((entry) => entry.length > 0)
     .map((entry) => {
       const at = entry.lastIndexOf("=");
-      return { path: entry.slice(0, at), bpm: Number(entry.slice(at + 1)) };
+      const [bpm, hint] = entry.slice(at + 1).split(":");
+      return { path: entry.slice(0, at), bpm: Number(bpm), ...(hint ? { hint: Number(hint) } : {}) };
     });
 }
 
@@ -37,9 +40,9 @@ function percentile(sorted: readonly number[], p: number): number {
 }
 
 describe.skipIf(spec === "")("real tracks (SC_TRACKS)", () => {
-  for (const { path, bpm: expected } of parseTracks(spec)) {
-    test(`${path} stays near ${expected} BPM`, { timeout: 120_000 }, () => {
-      const result = analyzeRecording(readFloat32(path), SAMPLE_RATE);
+  for (const { path, bpm: expected, hint } of parseTracks(spec)) {
+    test(`${path} stays near ${expected} BPM${hint ? ` with tempo hint ${hint}` : ""}`, { timeout: 120_000 }, () => {
+      const result = analyzeRecording(readFloat32(path), SAMPLE_RATE, hint ? { tempoHint: hint } : {});
       const beatTimes = result.beats.map((b) => b.time);
       const segments = (result.tempo as { segments?: { start: number; end: number; bpm: number; steady: boolean }[] }).segments ?? [];
 
