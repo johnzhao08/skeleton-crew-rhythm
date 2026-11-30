@@ -201,6 +201,18 @@ describe("createAnalysisHandler", () => {
 });
 
 describe("analyzeInWorker", () => {
+  test("rejects and removes its listener when onProgress throws", async () => {
+    const worker = createFakeWorker();
+    const boom = new Error("progress callback failed");
+    const p = analyzeInWorker(worker, demo.samples, demo.sampleRate, {
+      onProgress: () => {
+        throw boom;
+      },
+    });
+    await expect(p).rejects.toBe(boom);
+    expect(worker.listeners.size).toBe(0);
+  });
+
   test("resolves with the same beats and onsets as analyzeRecording, over async delivery", async () => {
     const worker = createFakeWorker();
     const result = await analyzeInWorker(worker, demo.samples, demo.sampleRate);
