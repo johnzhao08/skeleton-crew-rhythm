@@ -17,6 +17,8 @@ export interface Target {
   time: number;
   /** App-defined input lane. A target with no lane accepts inputs of any lane. */
   lane?: string;
+  /** Song time a hold ends; the press that hits the target must be released near it. */
+  release?: number;
 }
 
 /** An input as recorded: the raw timestamp and the heard song time at it. */
@@ -29,6 +31,20 @@ export interface RawInput {
   heard: number;
   /** Resolved input lane: the explicit lane, else the key's mapped lane. */
   lane?: string;
+  /** "release" for a key release; absent for presses. */
+  type?: "press" | "release";
+}
+
+export type ReleaseVerdict = "early" | "on-time" | "late" | "broken" | "held";
+
+export interface ReleaseJudgement {
+  /** "broken" = let go more than the hit window early; "held" = still held past the window, or released after it. */
+  verdict: ReleaseVerdict;
+  /** Signed error in ms: positive = late. NaN when there is no release. */
+  errorMs: number;
+  inputId: number | null;
+  /** Calibrated song time of the release. */
+  inputTime: number | null;
 }
 
 export interface Judgement {
@@ -40,6 +56,19 @@ export interface Judgement {
   inputId: number | null;
   /** Calibrated song time of the input. */
   inputTime: number | null;
+  /** Hold targets hit by a press only, once a release exists or the release window has closed. */
+  release?: ReleaseJudgement;
+}
+
+export interface JudgeInput {
+  id: number;
+  /** Calibrated song time, seconds. */
+  time: number;
+  lane?: string;
+  /** Key that made the input; a hold's release must use the key of its press. */
+  key?: string;
+  /** Absent = press. */
+  type?: "press" | "release";
 }
 
 /**
@@ -61,20 +90,24 @@ export function classify(error: number, windows: JudgeWindows = DEFAULT_WINDOWS)
 const lanesMatch = (a: string | undefined, b: string | undefined): boolean => a === undefined || b === undefined || a === b;
 
 /**
- * Pure judgement of a whole run. Each input (in time order) takes the nearest
+ * Pure judgement of a whole run. Each press (in time order) takes the nearest
  * unjudged target with a compatible lane within the hit window; equal distances
- * go to the earlier target. Inputs that match nothing are strays. Targets whose window has closed by
- * `now` without an input are misses. The result depends only on the inputs'
- * times, never on when they were processed.
+ * go to the earlier target. Presses that match nothing are strays. Targets whose window has closed by
+ * `now` without an input are misses. A hit hold target is ended by the first
+ * release of the press's key after the press; releases never take press targets
+ * and are never strays. The result depends only on the inputs' times, never on
+ * when they were processed.
  */
 export function judgeRun(
   targets: readonly Target[],
-  inputs: readonly { id: number; time: number; lane?: string }[],
+  inputs: readonly JudgeInput[],
   now: number,
   windows: JudgeWindows = DEFAULT_WINDOWS,
 ): { judgements: Map<string, Judgement>; strays: number[] } {
   const ts = [...targets].sort((a, b) => a.time - b.time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const ins = [...inputs].sort((a, b) => a.time - b.time || a.id - b.id);
+  const byTime = (a: JudgeInput, b: JudgeInput) => a.time - b.time || a.id - b.id;
+  const ins = inputs.filter((i) => i.type !== "release").sort(byTime);
+  const releases = inputs.filter((i) => i.type === "release").sort(byTime);
   const judgements = new Map<string, Judgement>();
   const strays: number[] = [];
   let first = 0; // first target that could still be hit
@@ -97,6 +130,7 @@ export function judgeRun(
       continue;
     }
     const error = input.time - hit.time;
+    const release = hit.release === undefined ? undefined : judgeRelease(hit.release, input, releases, now, windows);
     judgements.set(hit.id, {
       targetId: hit.id,
       targetTime: hit.time,
@@ -104,6 +138,7 @@ export function judgeRun(
       errorMs: error * 1000,
       inputId: input.id,
       inputTime: input.time,
+      ...(release === undefined ? {} : { release }),
     });
   }
   for (const t of ts) {
@@ -113,6 +148,30 @@ export function judgeRun(
   }
   return { judgements, strays };
 }
+
+/**
+ * Judge the end of a hold at `end` pressed by `press`. `releases` are sorted by time.
+ * Undefined while the hold is still undecided: no release yet and the window still open.
+ */
+function judgeRelease(
+  end: number,
+  press: JudgeInput,
+  releases: readonly JudgeInput[],
+  now: number,
+  windows: JudgeWindows,
+): ReleaseJudgement | undefined {
+  const r = releases.find((x) => x.key === press.key && x.time > press.time);
+  if (!r) {
+    if (end + windows.hit + TIE_EPSILON >= now) return undefined;
+    return { verdict: "held", errorMs: NaN, inputId: null, inputTime: null };
+  }
+  const error = r.time - end;
+  const verdict = classify(error, windows) ?? (error < 0 ? "broken" : "held");
+  return { verdict, errorMs: error * 1000, inputId: r.id, inputTime: r.time };
+}
+
+const sameRelease = (a: ReleaseJudgement | undefined, b: ReleaseJudgement | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.verdict === b.verdict && a.inputId === b.inputId);
 
 export interface JudgementUpdate {
   /** Targets judged for the first time in this update. */
@@ -124,7 +183,7 @@ export interface JudgementUpdate {
 }
 
 export interface JudgementSessionOptions {
-  /** Lane for each key, used when `record` is given no explicit lane. */
+  /** Lane for each key, used when `record` or `release` is given no explicit lane. */
   keyLanes?: Readonly<Record<string, string>>;
   /** Seconds after a target's hit window closes before its judgement is final. Default 0.05. */
   finalizeAfter?: number;
@@ -136,8 +195,9 @@ const DEFAULT_FINALIZE_AFTER = 0.05;
  * A scored run. Calibration is locked at construction so it cannot change
  * mid-run, and every raw input is kept for troubleshooting and replay.
  * A judgement is provisional until the calibrated now passes
- * `target.time + windows.hit + finalizeAfter`; after that it is final and later
- * inputs can neither take that target nor reassign the input that hit it.
+ * `target.time + windows.hit + finalizeAfter` (for a hold hit by a press,
+ * `target.release + windows.hit + finalizeAfter`); after that it is final and later
+ * inputs can neither take that target nor reassign the inputs that hit and released it.
  */
 export class JudgementSession {
   readonly calibration: Readonly<Calibration>;
@@ -148,7 +208,7 @@ export class JudgementSession {
   private readonly raw: RawInput[] = [];
   private current = new Map<string, Judgement>();
   private readonly finals = new Map<string, Judgement>();
-  /** Inputs that hit a final target; they are fixed and never judged again. */
+  /** Inputs that hit or released a final target; they are fixed and never judged again. */
   private readonly fixedInputs = new Set<number>();
   private strayIds: number[] = [];
   private nextId = 1;
@@ -173,8 +233,24 @@ export class JudgementSession {
    * `lane` defaults to the lane mapped to `key`, if any.
    */
   record(key: string, timestamp: number, heard: number, lane?: string): RawInput {
+    return this.add(key, timestamp, heard, lane, false);
+  }
+
+  /** Record a key release, with the same lane resolution as `record`. */
+  release(key: string, timestamp: number, heard: number, lane?: string): RawInput {
+    return this.add(key, timestamp, heard, lane, true);
+  }
+
+  private add(key: string, timestamp: number, heard: number, lane: string | undefined, isRelease: boolean): RawInput {
     const resolved = lane ?? (Object.hasOwn(this.keyLanes, key) ? this.keyLanes[key] : undefined);
-    const input: RawInput = { id: this.nextId++, key, timestamp, heard, ...(resolved === undefined ? {} : { lane: resolved }) };
+    const input: RawInput = {
+      id: this.nextId++,
+      key,
+      timestamp,
+      heard,
+      ...(resolved === undefined ? {} : { lane: resolved }),
+      ...(isRelease ? { type: "release" as const } : {}),
+    };
     this.raw.push(input);
     this.dirty = true;
     return input;
@@ -190,7 +266,13 @@ export class JudgementSession {
     const open = this.targets.filter((t) => !this.finals.has(t.id));
     const inputs = this.raw
       .filter((r) => !this.fixedInputs.has(r.id))
-      .map((r) => ({ id: r.id, time: inputSongTime(r.heard, this.calibration), ...(r.lane === undefined ? {} : { lane: r.lane }) }));
+      .map((r): JudgeInput => ({
+        id: r.id,
+        time: inputSongTime(r.heard, this.calibration),
+        key: r.key,
+        ...(r.lane === undefined ? {} : { lane: r.lane }),
+        ...(r.type === undefined ? {} : { type: r.type }),
+      }));
     const { judgements, strays } = judgeRun(open, inputs, this.lastNow, this.windows);
     const added: Judgement[] = [];
     const revised: Judgement[] = [];
@@ -198,13 +280,16 @@ export class JudgementSession {
     for (const [id, j] of judgements) {
       const prev = this.current.get(id);
       if (!prev) added.push(j);
-      else if (prev.inputId !== j.inputId || prev.verdict !== j.verdict) revised.push(j);
+      else if (prev.inputId !== j.inputId || prev.verdict !== j.verdict || !sameRelease(prev.release, j.release)) revised.push(j);
     }
     for (const t of open) {
       const j = judgements.get(t.id);
-      if (!j || t.time + this.windows.hit + this.finalizeAfter + TIE_EPSILON >= this.lastNow) continue;
+      // A hold hit by a press stays open until its release window has closed.
+      const closes = t.release !== undefined && j?.inputId != null ? t.release : t.time;
+      if (!j || closes + this.windows.hit + this.finalizeAfter + TIE_EPSILON >= this.lastNow) continue;
       this.finals.set(t.id, j);
       if (j.inputId !== null) this.fixedInputs.add(j.inputId);
+      if (j.release?.inputId != null) this.fixedInputs.add(j.release.inputId);
       final.push(j);
     }
     for (const [id, j] of this.finals) judgements.set(id, j);
