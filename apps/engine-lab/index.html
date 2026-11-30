@@ -31,7 +31,14 @@
           <span id="format-advice-text"></span>
           <button id="download-wav">Download WAV</button>
         </div>
-        <div id="analysis-info" class="stats"></div>
+        <div class="row tempo-row">
+          <div id="analysis-info" class="stats"></div>
+          <div class="row" title="Re-run the analysis with a tempo hint of twice or half the global tempo">
+            <button id="tempo-double" disabled>×2</button>
+            <button id="tempo-half" disabled>÷2</button>
+            <button id="tempo-reset" disabled>Reset tempo</button>
+          </div>
+        </div>
       </section>
 
       <section class="card" id="timeline-card">
