@@ -177,3 +177,26 @@ describe("a constant 128 BPM track keeps one straight steady segment", () => {
     expect(bad.slice(0, 8)).toEqual([]);
   });
 });
+
+// The short change must not depend on which accent the slow section starts on.
+describe.each([0.25, 0.375])("the same short tempo change with the first beat at %s s", (firstBeat) => {
+  const beats: number[] = [];
+  let t = firstBeat;
+  while (t < 20) {
+    beats.push(t);
+    t += 0.5;
+  }
+  const slow: number[] = [];
+  for (let j = 0; j < 8; j++) slow.push(t + 0.6 * j);
+  beats.push(...slow);
+  for (let u = slow[7]! + 0.6; u + 0.3 < 40; u += 0.5) beats.push(u);
+  const result = analyzeRecording(drumTrack(beats, 40), SAMPLE_RATE);
+  const segments = segmentsOf(result);
+  describeTracking(`short change @${firstBeat}`, beats, result);
+  test("a segment at 100 +/- 2 BPM covers at least 6 of the 8 slow beats", () => {
+    const candidates = segments.filter((s) => Math.abs(s.bpm - 100) <= 2 && (s.bpmEnd === undefined || Math.abs(s.bpmEnd - 100) <= 2));
+    const coverage = candidates.map((s) => slow.filter((b) => b >= s.start - 1e-3 && b <= s.end + 1e-3).length);
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(Math.max(0, ...coverage)).toBeGreaterThanOrEqual(6);
+  });
+});
