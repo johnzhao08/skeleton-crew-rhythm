@@ -67,3 +67,85 @@ export function nearestMarker(
   }
   return best;
 }
+
+export interface MergeResult {
+  markers: Marker[];
+  /** Previous detected markers that were matched to a fresh marker and kept their id. */
+  matched: number;
+  /** New ids given to unmatched fresh markers, in time order. */
+  added: string[];
+  /** Ids of previous detected markers with no fresh match. */
+  removed: string[];
+}
+
+const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const prefixOf = (kind: MarkerKind): string => (kind === "beat" ? "b" : "o");
+
+/**
+ * Merge a fresh analysis into an edited marker list without renumbering it.
+ * Manual and adjusted markers win; detected markers keep their id when a fresh
+ * marker of the same kind lands within `tolerance` seconds (closest pairs first).
+ */
+export function mergeMarkers(
+  previous: readonly Marker[],
+  fresh: readonly Marker[],
+  options: { tolerance?: number } = {},
+): MergeResult {
+  const tolerance = options.tolerance ?? 0.015;
+  // 1 ns slack so a distance equal to the tolerance is not lost to float rounding.
+  const near = (a: Marker, b: Marker) => a.kind === b.kind && Math.abs(a.time - b.time) <= tolerance + 1e-9;
+
+  const kept = previous.filter((m) => m.origin !== "detected");
+  const detected = previous.filter((m) => m.origin === "detected");
+  const candidates = fresh.filter((f) => !kept.some((k) => near(k, f)));
+
+  const pairs: Array<{ p: Marker; f: number; d: number }> = [];
+  for (const p of detected) {
+    candidates.forEach((f, i) => {
+      if (near(p, f)) pairs.push({ p, f: i, d: Math.abs(p.time - f.time) });
+    });
+  }
+  pairs.sort((a, b) => a.d - b.d || a.p.time - b.p.time || compareIds(a.p.id, b.p.id) || a.f - b.f);
+
+  const usedPrev = new Set<Marker>();
+  const usedFresh = new Set<number>();
+  const result: Marker[] = [...kept];
+  for (const { p, f } of pairs) {
+    if (usedPrev.has(p) || usedFresh.has(f)) continue;
+    usedPrev.add(p);
+    usedFresh.add(f);
+    result.push(detectedMarker(p.id, candidates[f]!));
+  }
+
+  const next = new Map<string, number>();
+  for (const m of previous) {
+    const match = /^([a-z]+)-(\d+)$/.exec(m.id);
+    if (match) next.set(match[1]!, Math.max(next.get(match[1]!) ?? 0, Number(match[2])));
+  }
+  const taken = new Set([...previous.map((m) => m.id), ...result.map((m) => m.id)]);
+  const added: string[] = [];
+  const unmatched = candidates
+    .map((f, i) => ({ f, i }))
+    .filter(({ i }) => !usedFresh.has(i))
+    .sort((a, b) => a.f.time - b.f.time || a.i - b.i);
+  for (const { f } of unmatched) {
+    const prefix = prefixOf(f.kind);
+    let n = next.get(prefix) ?? 0;
+    let id: string;
+    do id = `${prefix}-${String(++n).padStart(4, "0")}`;
+    while (taken.has(id));
+    next.set(prefix, n);
+    taken.add(id);
+    added.push(id);
+    result.push(detectedMarker(id, f));
+  }
+
+  const removed = sortMarkers(detected.filter((p) => !usedPrev.has(p))).map((m) => m.id);
+  return { markers: sortMarkers(result), matched: usedPrev.size, added, removed };
+}
+
+function detectedMarker(id: string, from: Marker): Marker {
+  const m: Marker = { id, kind: from.kind, time: from.time, strength: from.strength, origin: "detected" };
+  if (from.band !== undefined) m.band = from.band;
+  return m;
+}
