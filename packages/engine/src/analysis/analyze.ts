@@ -9,6 +9,8 @@ export interface AnalysisOptions {
   beats?: BeatTrackOptions;
   /** Snap each beat onto an onset this close (seconds) for ms accuracy. 0 disables. */
   beatSnap?: number;
+  /** Called as analysis advances; exceptions it throws propagate to the caller. */
+  onProgress?: (progress: AnalysisProgress) => void;
   /** Expected tempo (BPM); see BeatTrackOptions.tempoHint. Overrides beats.tempoHint. */
   tempoHint?: number;
   /**
@@ -17,6 +19,15 @@ export interface AnalysisOptions {
    */
   beatSnapSteady?: number;
 }
+
+export interface AnalysisProgress {
+  stage: "spectral" | "onsets" | "beats" | "done";
+  /** Overall progress in [0, 1], never decreasing; the last call is { stage: "done", fraction: 1 }. */
+  fraction: number;
+}
+
+/** Share of the overall progress at which each stage starts, from measured run times. */
+const STAGE_START = { spectral: 0, onsets: 0.75, beats: 0.85, done: 1 } as const;
 
 export interface AnalysisResult {
   sampleRate: number;
@@ -47,8 +58,16 @@ export function analyzeRecording(
   sampleRate: number,
   options: AnalysisOptions = {},
 ): AnalysisResult {
-  const sf = spectralFlux(samples, sampleRate, options.spectral);
+  const report = options.onProgress;
+  const sf = spectralFlux(
+    samples,
+    sampleRate,
+    options.spectral,
+    report && ((f) => report({ stage: "spectral", fraction: f * STAGE_START.onsets })),
+  );
+  report?.({ stage: "onsets", fraction: STAGE_START.onsets });
   const onsets = detectOnsets(samples, sf, options.onsets);
+  report?.({ stage: "beats", fraction: STAGE_START.beats });
   const duration = samples.length / sampleRate;
   const snap = options.beatSnap ?? 0.035;
   // beatSnap is the phase radius for steady segments; the recording length is not overridable.
@@ -88,7 +107,7 @@ export function analyzeRecording(
 
   let max = 1e-9;
   for (const v of sf.flux) if (v > max) max = v;
-  return {
+  const result: AnalysisResult = {
     sampleRate,
     duration,
     onsets,
@@ -97,4 +116,6 @@ export function analyzeRecording(
     envelope: Float32Array.from(sf.flux, (v) => v / max),
     envelopeRate: sf.frameRate,
   };
+  report?.({ stage: "done", fraction: STAGE_START.done });
+  return result;
 }

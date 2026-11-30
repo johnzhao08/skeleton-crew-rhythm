@@ -25,11 +25,13 @@ export interface SpectralFlux {
 
 /**
  * Frame i is centred on sample i * hop, so frame time is i * hop / sampleRate.
+ * onProgress, when given, receives the share of frames done in [0, 1], ending with 1.
  */
 export function spectralFlux(
   samples: Float32Array,
   sampleRate: number,
   options: SpectralFluxOptions = {},
+  onProgress?: (fraction: number) => void,
 ): SpectralFlux {
   const frameSize = options.frameSize ?? 1024;
   const hop = options.hop ?? 256;
@@ -59,7 +61,9 @@ export function spectralFlux(
   let prev = new Float64Array(half + 1);
   let cur = new Float64Array(half + 1);
 
+  const progressEvery = Math.max(1, Math.ceil(nFrames / 20));
   for (let f = 0; f < nFrames; f++) {
+    if (onProgress && f % progressEvery === 0) onProgress(f / nFrames);
     const start = f * hop - half;
     for (let i = 0; i < frameSize; i++) {
       const s = start + i;
@@ -95,6 +99,7 @@ export function spectralFlux(
     prev = cur;
     cur = t;
   }
+  onProgress?.(1);
   return { flux, bands, energyShare, hop, frameSize, sampleRate, frameRate: sampleRate / hop };
 }
 
