@@ -146,7 +146,8 @@ export class RhythmRuntime {
   async play(from?: number): Promise<void> {
     await this.transport.play(from);
     if (this.transport.isPlaying) {
-      this.sounds.resync(this.clock.scheduledPosition());
+      // Resync from the requested start, not the scheduled position, which sits one start delay earlier.
+      this.sounds.resync(this.playedFrom);
       this.startSounds();
       this.player?.seek(visualSongTime(this.playedFrom, this.cal));
     } else {
