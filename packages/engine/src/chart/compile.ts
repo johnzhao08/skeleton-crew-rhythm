@@ -177,7 +177,14 @@ export function compileChart(chart: Chart, options: CompileOptions = {}): Compil
         } else warn("unknown-kind", message, { cueId: c.id });
         continue;
       }
-      const { data, problems } = checkCueKind(def, c);
+      // A broken app definition (throwing getters, odd shapes) must never escape compileChart.
+      let checked: ReturnType<typeof checkCueKind>;
+      try {
+        checked = checkCueKind(def, c);
+      } catch {
+        checked = { data: {}, problems: ["failed its kind check (the kind definition threw)"] };
+      }
+      const { data, problems } = checked;
       for (const p of problems) err("invalid-data", `Cue ${c.id} ${p}`, { cueId: c.id });
       if (problems.length) excluded.add(c.id);
       else kindData.set(c, data);
