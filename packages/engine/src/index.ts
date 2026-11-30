@@ -44,10 +44,20 @@ export {
   inputSongTime,
   lockCalibration,
   NEUTRAL_CALIBRATION,
+  profileLatencyMismatch,
   visualSongTime,
   type Calibration,
   type CalibrationProfile,
   type KeyValueStorage,
   type TapTestRecord,
 } from "./calibration/profile.ts";
-export { analyzeTaps, clickTrack, TapTest, type TapAnalysis, type TapPair } from "./calibration/tapTest.ts";
+export {
+  analyzeTaps,
+  clickTrack,
+  suggestVisualOffsetMs,
+  TapTest,
+  type TapAnalysis,
+  type TapPair,
+  type TapWarning,
+} from "./calibration/tapTest.ts";
+export { OutputWatcher, type DeviceEventSource, type OutputChange } from "./calibration/outputWatcher.ts";
