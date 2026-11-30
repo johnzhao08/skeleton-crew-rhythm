@@ -208,7 +208,7 @@ export class JudgementSession {
   private readonly raw: RawInput[] = [];
   private current = new Map<string, Judgement>();
   private readonly finals = new Map<string, Judgement>();
-  /** Inputs that hit or released a final target; they are fixed and never judged again. */
+  /** Presses that hit a final target; they are fixed and never judged again. Releases stay available, since one release can end several same-key holds. */
   private readonly fixedInputs = new Set<number>();
   private strayIds: number[] = [];
   private nextId = 1;
@@ -289,7 +289,6 @@ export class JudgementSession {
       if (!j || closes + this.windows.hit + this.finalizeAfter + TIE_EPSILON >= this.lastNow) continue;
       this.finals.set(t.id, j);
       if (j.inputId !== null) this.fixedInputs.add(j.inputId);
-      if (j.release?.inputId != null) this.fixedInputs.add(j.release.inputId);
       final.push(j);
     }
     for (const [id, j] of this.finals) judgements.set(id, j);
