@@ -7,14 +7,14 @@ import {
   clickTrack,
   compileChart,
   createChart,
-  CuePlayer,
   CueTimeline,
   decodeAudio,
   describeRecording,
   encodeWavPcm16,
   formatTimingAdvice,
+  InterruptionWatcher,
   judgeAtFrameTime,
-  JudgementSession,
+  type JudgementSession,
   makeFrames,
   matchEvents,
   matchRecording,
@@ -27,6 +27,7 @@ import {
   profileLatencyMismatch,
   removeMarker,
   replayWithFrames,
+  RhythmRuntime,
   scheduleClick,
   serializeChart,
   sniffAudioFormat,
@@ -48,7 +49,6 @@ import {
   type Marker,
   type RawInput,
   type RecordingRef,
-  type ScheduledSound,
   type Target,
 } from "@skeleton-crew/engine";
 import { encodeWav, generateDemoTrack, type DemoTrack } from "@skeleton-crew/engine/fixtures";
@@ -60,9 +60,11 @@ const fmt = (t: number, d = 3) => (Number.isFinite(t) ? t.toFixed(d) : "—");
 
 // ---------- Engine objects ----------
 const ctx = new AudioContext({ latencyHint: "interactive" });
-const transport = new Transport(ctx);
-const clock = transport.clock;
-const sounds = new SoundScheduler(clock);
+const runtime = new RhythmRuntime(ctx, { interruptions: new InterruptionWatcher({ document, ctx }) });
+const transport = runtime.transport;
+const clock = runtime.clock;
+runtime.on("interrupted", () => log("interrupted (tab hidden or audio suspended): one-shots crossed meanwhile are skipped"));
+runtime.on("resumed", () => log("resumed"));
 const store = new CalibrationStore();
 const waveform = new Waveform($<HTMLCanvasElement>("wave"));
 
@@ -82,7 +84,6 @@ let chart: Chart | null = null;
 let compiled: CompiledChart | null = null;
 let timeline: CueTimeline | null = null;
 let judgedCues: CompiledCue[] = [];
-let cuePlayer: CuePlayer | null = null;
 let selectedId: string | null = null;
 let profile: CalibrationProfile = store.load(store.activeSetup);
 let viewStart = 0;
@@ -193,8 +194,7 @@ let loading = false;
 /** End any run and stop playback and scheduled sounds. */
 function stopEverything(): void {
   if (run) endRun();
-  transport.pause();
-  sounds.stop();
+  runtime.pause();
   $("play").textContent = "Play (P)";
 }
 
@@ -211,10 +211,9 @@ function enterLoading(): void {
   compiled = null;
   timeline = null;
   judgedCues = [];
-  cuePlayer = null;
   selectedId = null;
   laneRun = null;
-  sounds.setSounds([]);
+  runtime.setChart(null);
   renderCueTable();
   renderIssues();
   updateSelectionButtons();
@@ -244,7 +243,7 @@ async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack, to
     $("format-advice-text").textContent = advice ?? "";
     $("format-advice").hidden = advice === null;
     const mono = bufferToMono(buffer);
-    transport.setBuffer(buffer);
+    runtime.setBuffer(buffer);
     waveform.setAudio(mono, buffer.sampleRate);
     $("track-info").textContent = `${name} · ${fmt(buffer.duration, 2)} s · ${buffer.sampleRate} Hz · ${buffer.numberOfChannels} ch · sha256 ${recording.sha256.slice(0, 12)}…`;
 
@@ -399,8 +398,6 @@ function onChartChanged(): void {
   compiled = compileChart(chart);
   timeline = new CueTimeline(compiled.cues);
   judgedCues = compiled.cues.filter((c) => c.judged);
-  cuePlayer = new CuePlayer(timeline);
-  cuePlayer.seek(clock.heard());
   renderCueTable();
   renderIssues();
   rebuildSounds();
@@ -570,19 +567,22 @@ $<HTMLInputElement>("import").onchange = async (e) => {
 };
 
 // ---------- Sounds (audition + cue one-shots) ----------
+/** Hands the chart to the runtime. Auditioned beats and onsets ride along as instant "audition" cues so the runtime schedules their clicks too. */
 function rebuildSounds(): void {
-  if (!chart || !compiled) return sounds.setSounds([]);
-  const list: ScheduledSound[] = [];
-  if ($<HTMLInputElement>("aud-beats").checked) for (const b of chart.beats) list.push({ time: b.time, play: (w) => scheduleClick(ctx, w, { frequency: 1600, gain: 0.35 }) });
-  if ($<HTMLInputElement>("aud-onsets").checked) for (const o of chart.onsets) list.push({ time: o.time, play: (w) => scheduleClick(ctx, w, { frequency: o.band === "low" ? 500 : o.band === "mid" ? 900 : 2400, gain: 0.3 }) });
-  if ($<HTMLInputElement>("aud-cues").checked) {
-    for (const c of compiled.cues) {
-      if (c.kind === "warning") list.push({ time: c.start, play: (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.4, duration: 0.15 }) });
-      if (c.kind === "slam" || c.kind === "flash") list.push({ time: c.start, play: (w) => scheduleClick(ctx, w, { frequency: 140, gain: 0.7, duration: 0.12 }) });
-    }
-  }
-  sounds.setSounds(list);
-  if (clock.isPlaying) sounds.resync(clock.scheduledPosition());
+  if (!chart || !compiled) return runtime.setChart(null);
+  const audition = (m: Marker, frequency: number, gain: number): CompiledCue =>
+    ({ id: `audition-${m.id}`, kind: "audition", track: "audition", start: m.time, end: m.time, instant: true, judged: false, beat: NaN, data: { frequency, gain } });
+  const extra: CompiledCue[] = [];
+  if ($<HTMLInputElement>("aud-beats").checked) for (const b of chart.beats) extra.push(audition(b, 1600, 0.35));
+  if ($<HTMLInputElement>("aud-onsets").checked) for (const o of chart.onsets) extra.push(audition(o, o.band === "low" ? 500 : o.band === "mid" ? 900 : 2400, 0.3));
+  const cueSounds = $<HTMLInputElement>("aud-cues").checked;
+  runtime.setChart({ ...compiled, cues: [...compiled.cues, ...extra] }, (c) => {
+    if (c.kind === "audition") return (w) => scheduleClick(ctx, w, { frequency: Number(c.data.frequency), gain: Number(c.data.gain) });
+    if (!cueSounds) return null;
+    if (c.kind === "warning") return (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.4, duration: 0.15 });
+    if (c.kind === "slam" || c.kind === "flash") return (w) => scheduleClick(ctx, w, { frequency: 140, gain: 0.7, duration: 0.12 });
+    return null;
+  });
 }
 for (const id of ["aud-beats", "aud-onsets", "aud-cues"]) $(id).onchange = rebuildSounds;
 $<HTMLInputElement>("music-vol").oninput = (e) => (transport.volume = Number((e.target as HTMLInputElement).value));
@@ -591,29 +591,18 @@ transport.volume = 0.8;
 // ---------- Transport ----------
 async function togglePlay(): Promise<void> {
   if (!track || loading) return;
-  if (transport.isPlaying) {
-    transport.pause();
-    sounds.stop();
-  } else {
-    await transport.play();
-    // play() at or past the buffer end emits "ended" and leaves the transport stopped.
-    if (transport.isPlaying) {
-      sounds.resync(clock.scheduledPosition());
-      sounds.start();
-    }
-  }
+  // play() at or past the buffer end emits "ended" and leaves the transport stopped.
+  if (transport.isPlaying) runtime.pause();
+  else await runtime.play();
   $("play").textContent = transport.isPlaying ? "Pause (P)" : "Play (P)";
 }
 
 async function seekTo(t: number): Promise<void> {
   t = Math.max(0, Math.min(t, transport.duration));
-  await transport.seek(t);
-  sounds.resync(t);
-  cuePlayer?.seek(visualSongTime(t, profile));
+  await runtime.seek(t);
   log(`seek → ${fmt(t)} s (active state rebuilt, nothing fired)`);
 }
-transport.on("ended", () => {
-  sounds.stop();
+runtime.on("ended", () => {
   $("play").textContent = "Play (P)";
   if (run) endRun();
 });
@@ -824,8 +813,9 @@ async function startRun(): Promise<void> {
   const lead = Number($<HTMLInputElement>("lead").value);
   const firstNote = targets.reduce((a, b) => Math.min(a, b.time), Infinity);
   const noteLead = compiled.grid ? compiled.grid.timeAt(compiled.grid.beatAt(firstNote) - lead) : firstNote - lead * 0.5;
-  await transport.seek(Math.max(0, Math.min(firstWarn - 2, noteLead - 0.2)));
-  run = { session: new JudgementSession(targets, profile), targets, startMs: performance.now() };
+  await runtime.seek(Math.max(0, Math.min(firstWarn - 2, noteLead - 0.2)));
+  runtime.calibration = profile;
+  run = { session: runtime.startRun(targets), targets, startMs: performance.now() };
   await togglePlay();
   if (!transport.isPlaying) return; // Ended at once; the "ended" handler already closed the run.
   $("judge-table").querySelector("tbody")!.innerHTML = "";
@@ -838,8 +828,7 @@ async function startRun(): Promise<void> {
 function endRun(): void {
   if (!run) return;
   const endMs = performance.now();
-  run.session.advance(clock.heard() + 10);
-  renderJudgements(run.session.judgements());
+  renderJudgements(runtime.endRun());
   laneRun = laneState(run.session);
   const inputs = [...run.session.inputs()];
   // Song time heard at a timestamp is affine during one run: heard = ms/1000 + k.
@@ -918,7 +907,7 @@ window.addEventListener("keydown", (e) => {
     if (e.repeat) return;
     if (tapTest) return tapTest.tap(e.timeStamp);
     if (run) {
-      run.session.record(e.code, e.timeStamp, clock.heardAt(e.timeStamp));
+      runtime.press(e.code, e.timeStamp);
       return;
     }
   }
@@ -984,16 +973,17 @@ $("lead").oninput = () => ($("lead-v").textContent = `${$<HTMLInputElement>("lea
 
 // ---------- Frame loop ----------
 function frame(): void {
-  clock.mapper.sample();
+  // Calibration is locked during a run; otherwise the runtime follows the sliders.
+  if (!runtime.running) runtime.calibration = profile;
+  const f = runtime.frame();
   calClock.mapper.sample();
   if (!outputWatcher && ctx.state === "running") startOutputWatcher();
   outputWatcher?.check();
-  const heard = clock.heard();
-  const visual = visualSongTime(heard, run ? run.session.calibration : profile);
+  const { heard, visual } = f;
 
   // Judgement: driven by timestamps, advanced by the frame only to close miss windows.
-  if (run) {
-    const u = run.session.advance(heard);
+  if (run && f.judgement) {
+    const u = f.judgement;
     for (const j of [...u.added, ...u.revised]) {
       showFeedback(j);
       log(`${u.revised.includes(j) ? "revised" : "judged"} ${j.targetId}: ${j.verdict}${Number.isNaN(j.errorMs) ? "" : ` ${j.errorMs.toFixed(1)} ms`}`);
@@ -1004,10 +994,7 @@ function frame(): void {
   }
 
   // One-shot visual events.
-  if (cuePlayer && transport.isPlaying) {
-    const u = cuePlayer.update(visual);
-    for (const ev of u.fired) if (ev.type === "start") log(`fired ${ev.cue.kind} ${ev.cue.id} @ ${fmt(ev.time)} s`);
-  }
+  if (f.playing) for (const ev of f.cues.fired) if (ev.type === "start" && ev.cue.kind !== "audition") log(`fired ${ev.cue.kind} ${ev.cue.id} @ ${fmt(ev.time)} s`);
 
   // Calibration visual check: flash for 80 ms after each click, at the visual song time.
   // The visual tap test measures the display delay, so it draws with no visual offset.
@@ -1036,7 +1023,7 @@ function frame(): void {
     const tempo = analysis ? tempoAt(analysis.tempo.segments, heard) : undefined;
     const tempoText = !tempo ? "—" : tempo.steady ? `${tempo.bpm.toFixed(1)} BPM` : `~${Math.round(tempo.bpm)} BPM (free tempo)`;
     $("bpm").textContent = compiled?.grid ? `${tempoText} · beat ${compiled.grid.beatAt(heard).toFixed(2)}` : tempoText;
-    const active = timeline?.activeAt(visual) ?? [];
+    const active = f.cues.active;
     $("active").textContent = active.length ? active.map((a) => `${a.cue.id} (${a.cue.kind}) ${(a.progress * 100).toFixed(0)}%`).join(" · ") : "No active cues.";
   }
   if (run) laneRun = laneState(run.session);
