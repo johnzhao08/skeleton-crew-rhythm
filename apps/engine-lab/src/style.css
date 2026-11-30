@@ -64,6 +64,8 @@ th { color: var(--muted); font-weight: 500; }
 .log { max-height: 140px; overflow: auto; margin: 0; padding-left: 22px; }
 .slider { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .slider input { flex: 1; }
+.notice { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border: 1px solid var(--late); border-radius: 10px; background: color-mix(in srgb, var(--late) 12%, var(--card)); }
+.notice[hidden] { display: none; }
 #flashbox { width: 64px; height: 64px; border-radius: 8px; background: var(--line); transition: none; }
 #flashbox.on { background: var(--accent); }
 .feedback { height: 44px; font: 600 24px ui-monospace, Menlo, monospace; display: flex; align-items: center; }

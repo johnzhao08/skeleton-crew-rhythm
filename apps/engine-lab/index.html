@@ -15,6 +15,11 @@
     </header>
 
     <main>
+      <div id="output-notice" class="notice" hidden>
+        <span id="output-notice-text"></span>
+        <button id="output-notice-dismiss">Dismiss</button>
+      </div>
+
       <section class="card" id="track-card">
         <h2>1 · Recording and analysis</h2>
         <div class="row">
@@ -97,10 +102,11 @@
           <div class="row">
             <label>Setup <input id="setup" value="default" size="14" /></label>
             <button id="tap-start">Tap test (16 clicks)</button>
+            <button id="visual-tap">Visual tap test (16 flashes)</button>
             <button id="visual-check">Visual check loop</button>
             <button id="cal-stop" disabled>Stop</button>
           </div>
-          <p class="help">Tap test: press <kbd>Space</kbd> on every click. Visual check: adjust the visual offset until the box flashes with the click.</p>
+          <p class="help">Tap test: press <kbd>Space</kbd> on every click. Visual tap test: press <kbd>Space</kbd> on every flash (no sound). Visual check: adjust the visual offset until the box flashes with the click.</p>
           <div class="row">
             <div id="flashbox"></div>
             <div id="tap-result" class="mono small"></div>

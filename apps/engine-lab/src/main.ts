@@ -17,12 +17,15 @@ import {
   matchRecording,
   moveMarker,
   nearestMarker,
+  OutputWatcher,
   parseChart,
+  profileLatencyMismatch,
   removeMarker,
   replayWithFrames,
   scheduleClick,
   serializeChart,
   SoundScheduler,
+  suggestVisualOffsetMs,
   TapTest,
   Transport,
   visualSongTime,
@@ -412,6 +415,7 @@ function showProfile(): void {
   $("vis-off-v").textContent = `${profile.visualOffsetMs} ms`;
   $<HTMLInputElement>("setup").value = profile.setupId;
   $("cal-status").textContent = profile.updatedAt.startsWith("1970") ? "Not saved yet for this setup." : `Saved ${new Date(profile.updatedAt).toLocaleString()}`;
+  checkProfileLatency();
 }
 inOff.oninput = () => {
   profile = { ...profile, inputOffsetMs: Number(inOff.value) };
@@ -432,6 +436,32 @@ $("cal-save").onclick = () => {
   store.activeSetup = profile.setupId;
   showProfile();
 };
+
+// Output change notice. The watcher starts once the context runs, because a
+// suspended context reports no output latency yet.
+let outputWatcher: OutputWatcher | null = null;
+const ms = (s: number) => `${(s * 1000).toFixed(1)} ms`;
+function showNotice(text: string): void {
+  $("output-notice-text").textContent = text;
+  $("output-notice").hidden = false;
+}
+function checkProfileLatency(): void {
+  if (outputWatcher && profileLatencyMismatch(profile, outputWatcher.latency())) {
+    showNotice(`Setup "${profile.setupId}" was calibrated at ${ms(profile.outputLatency!)} output latency; it is now ${ms(outputWatcher.latency())}. Re-run the tap test or pick another setup.`);
+  }
+}
+function startOutputWatcher(): void {
+  outputWatcher = new OutputWatcher(ctx, { mediaDevices: navigator.mediaDevices ?? null });
+  outputWatcher.onChange((c) => {
+    const what = c.reason === "devicechange" ? "Audio devices changed" : "Audio output latency changed";
+    showNotice(`${what}: ${ms(c.from)} → ${ms(c.to)}. Re-run the tap test if timing feels off.`);
+  });
+  checkProfileLatency();
+}
+$("output-notice-dismiss").onclick = () => {
+  outputWatcher?.acknowledge();
+  $("output-notice").hidden = true;
+};
 showProfile();
 
 // The calibration runs on its own transport (no music) so it never disturbs the track.
@@ -442,19 +472,20 @@ let tapTest: TapTest | null = null;
 let visualLoop: number[] | null = null;
 let calEndTimer: ReturnType<typeof setTimeout> | null = null;
 
-async function startCalibration(kind: "tap" | "visual"): Promise<void> {
+async function startCalibration(kind: "tap" | "visual-tap" | "visual"): Promise<void> {
   if (transport.isPlaying) await togglePlay();
   stopCalibration();
   const bpm = 100;
-  const clicks = clickTrack(bpm, kind === "tap" ? 16 : 400, 1);
-  calSounds.setSounds(clicks.map((t) => ({ time: t, play: (w) => scheduleClick(ctx, w, { frequency: 1200, gain: 0.6 }) })));
+  const clicks = clickTrack(bpm, kind === "visual" ? 400 : 16, 1);
+  // The visual tap test is silent so the player can only follow the flashes.
+  calSounds.setSounds(kind === "visual-tap" ? [] : clicks.map((t) => ({ time: t, play: (w) => scheduleClick(ctx, w, { frequency: 1200, gain: 0.6 }) })));
   calClock.stop(0);
   await calTransport.play(0);
   calSounds.resync(0);
   calSounds.start();
-  if (kind === "tap") {
-    tapTest = new TapTest(calClock, clicks, bpm);
-    $("tap-result").textContent = "Tap Space on each click…";
+  if (kind !== "visual") {
+    tapTest = new TapTest(calClock, clicks, bpm, kind === "tap" ? "audio" : "visual");
+    $("tap-result").textContent = kind === "tap" ? "Tap Space on each click…" : "Tap Space on each flash…";
     calEndTimer = setTimeout(finishTapTest, (clicks[clicks.length - 1]! + 0.8) * 1000 + 100);
   } else {
     visualLoop = clicks;
@@ -467,16 +498,21 @@ function finishTapTest(): void {
   if (!tapTest) return;
   const a = tapTest.analyze();
   const rec = tapTest.record();
-  profile = { ...profile, lastTapTest: rec };
+  const visual = tapTest.mode === "visual";
+  profile = visual
+    ? { ...profile, lastVisualTest: rec }
+    : { ...profile, lastTapTest: rec, ...(outputWatcher ? { outputLatency: outputWatcher.latency() } : {}) };
   const errs = a.pairs.map((p) => `${p.rejected ? "(" : ""}${p.errorMs.toFixed(0)}${p.rejected ? ")" : ""}`).join(" ");
   $("tap-result").innerHTML =
     `taps ${a.pairs.length} · used ${a.used} · median <b>${a.medianMs.toFixed(1)} ms</b> · mean ${a.meanMs.toFixed(1)} · sd ${a.stdMs.toFixed(1)} · ${a.quality}<br>` +
     `errors (ms, rejected in brackets): ${errs || "none"}<br>`;
   const apply = document.createElement("button");
-  apply.textContent = `Use ${a.suggestedInputOffsetMs} ms as input offset`;
+  const suggested = visual ? suggestVisualOffsetMs(a.medianMs, profile.inputOffsetMs) : a.suggestedInputOffsetMs;
+  apply.textContent = `Use ${suggested} ms as ${visual ? "visual" : "input"} offset`;
   apply.disabled = a.used < 4;
   apply.onclick = () => {
-    profile = { ...profile, inputOffsetMs: Math.max(-200, Math.min(200, a.suggestedInputOffsetMs)) };
+    const value = Math.max(-200, Math.min(200, suggested));
+    profile = visual ? { ...profile, visualOffsetMs: value } : { ...profile, inputOffsetMs: value };
     showProfile();
   };
   $("tap-result").append(apply);
@@ -498,6 +534,7 @@ function stopCalibration(clearText = true): void {
   $("flashbox").classList.remove("on");
 }
 $("tap-start").onclick = () => void startCalibration("tap");
+$("visual-tap").onclick = () => void startCalibration("visual-tap");
 $("visual-check").onclick = () => void startCalibration("visual");
 $("cal-stop").onclick = () => (tapTest ? finishTapTest() : stopCalibration());
 
@@ -681,6 +718,8 @@ $("lead").oninput = () => ($("lead-v").textContent = `${$<HTMLInputElement>("lea
 function frame(): void {
   clock.mapper.sample();
   calClock.mapper.sample();
+  if (!outputWatcher && ctx.state === "running") startOutputWatcher();
+  outputWatcher?.check();
   const heard = clock.heard();
   const visual = visualSongTime(heard, run ? run.session.calibration : profile);
 
@@ -703,8 +742,9 @@ function frame(): void {
   }
 
   // Calibration visual check: flash for 80 ms after each click, at the visual song time.
+  // The visual tap test measures the display delay, so it draws with no visual offset.
   if (visualLoop || tapTest) {
-    const vt = visualSongTime(calClock.heard(), profile);
+    const vt = tapTest?.mode === "visual" ? calClock.heard() : visualSongTime(calClock.heard(), profile);
     const clicks = visualLoop ?? tapTest!.clicks;
     const on = clicks.some((c) => vt >= c && vt < c + 0.08);
     $("flashbox").classList.toggle("on", on);
