@@ -11,6 +11,8 @@ class FakeSource {
   buffer: unknown = null;
   startCalls: { when: number; offset: number | undefined }[] = [];
   stopCalls = 0;
+  /** The `when` argument of each stop() call (undefined if stop() was called bare). */
+  stopWhens: (number | undefined)[] = [];
   private endedListeners: (() => void)[] = [];
   /** When true, stop() fires "ended" synchronously, as a worst case for re-entrancy. */
   endsOnStop = false;
@@ -22,8 +24,9 @@ class FakeSource {
     this.startCalls.push({ when: when ?? 0, offset });
   }
 
-  stop(): void {
+  stop(when?: number): void {
     this.stopCalls++;
+    this.stopWhens.push(when);
     if (this.endsOnStop) this.fireEnded();
   }
 
@@ -41,19 +44,48 @@ class FakeSource {
   }
 }
 
+type ParamCall =
+  | { type: "set"; value: number; time: number }
+  | { type: "ramp"; value: number; time: number }
+  | { type: "cancel"; time: number };
+
+/** A fake AudioParam that records scheduling calls. It does not simulate the ramps. */
+class FakeParam {
+  value = 1;
+  calls: ParamCall[] = [];
+
+  setValueAtTime(value: number, time: number): this {
+    this.calls.push({ type: "set", value, time });
+    return this;
+  }
+
+  linearRampToValueAtTime(value: number, time: number): this {
+    this.calls.push({ type: "ramp", value, time });
+    return this;
+  }
+
+  cancelScheduledValues(time: number): this {
+    this.calls.push({ type: "cancel", time });
+    return this;
+  }
+}
+
 class FakeCtx {
   currentTime = 50;
   state = "running";
   outputLatency = 0;
   destination = {};
   sources: FakeSource[] = [];
+  gains: { gain: FakeParam; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
 
   resume(): Promise<void> {
     return Promise.resolve();
   }
 
   createGain() {
-    return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+    const node = { gain: new FakeParam(), connect: vi.fn(), disconnect: vi.fn() };
+    this.gains.push(node);
+    return node;
   }
 
   createBufferSource(): FakeSource {
@@ -117,6 +149,14 @@ function record(transport: Transport) {
     last: (event: string) => events.filter((e) => e.event === event).at(-1)?.t,
   };
 }
+
+/** The transport's gain parameter (the only gain node the transport creates). */
+function gainParam(): FakeParam {
+  expect(ctx.gains.length).toBeGreaterThan(0);
+  return ctx.gains[0]!.gain;
+}
+
+const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
 
 beforeEach(() => {
   ctx = new FakeCtx();
@@ -283,12 +323,13 @@ describe("Transport: pause position", () => {
     expect(Math.abs(transport.position() - before)).toBeLessThan(0.001);
   });
 
-  test("play() after pause() starts the new source at the paused position", async () => {
+  test("play() after pause() starts the new source at the scheduled position at the pause", async () => {
     ctx.outputLatency = 0.2;
     const transport = makeTransport(10);
     await transport.play(0);
     advance(2);
-    const before = transport.position();
+    // What had already been sent to the speakers when pause() was called.
+    const scheduledAtPause = transport.clock.scheduledPosition();
     transport.pause();
     advance(1);
     await transport.play();
@@ -296,7 +337,7 @@ describe("Transport: pause position", () => {
     const start = ctx.sources[1]!.startCalls[0]!;
     expect(start).toBeDefined();
     expect(start.offset).toBeDefined();
-    expect(Math.abs(start.offset! - before)).toBeLessThan(0.001);
+    expect(Math.abs(start.offset! - scheduledAtPause)).toBeLessThan(0.001);
   });
 
   test("the first source starts startDelay (60 ms) after play() is called", async () => {
@@ -373,5 +414,407 @@ describe("SoundScheduler: cancelling sounds that are already playing", () => {
     node.fireEnded();
     scheduler.stop();
     expect(node.stop).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. Resume continues from what was already sent to the speakers
+// ---------------------------------------------------------------------------
+
+describe("Transport: gapless resume", () => {
+  const LATENCY = 0.2;
+
+  /** Plays from 0 with 0.2 s output latency, runs 2.2 s, then pauses with no argument. */
+  async function pauseAfterRun() {
+    ctx.outputLatency = LATENCY;
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(2.2);
+    const heard = transport.position();
+    const scheduled = transport.clock.scheduledPosition();
+    transport.pause();
+    return { transport, heard, scheduled };
+  }
+
+  test("the heard and scheduled positions at the pause differ by the output latency", async () => {
+    const { heard, scheduled } = await pauseAfterRun();
+    expect(Math.abs(scheduled - heard - LATENCY)).toBeLessThan(0.001);
+  });
+
+  test("pause() with no argument shows the heard position and stops playing", async () => {
+    const { transport, heard } = await pauseAfterRun();
+    expect(transport.isPlaying).toBe(false);
+    expect(Math.abs(transport.position() - heard)).toBeLessThan(0.001);
+  });
+
+  test("play() after pause() starts one output latency after the heard position", async () => {
+    const { transport, heard } = await pauseAfterRun();
+    advance(1);
+    await transport.play();
+    const start = ctx.sources[1]!.startCalls[0]!;
+    expect(start.offset).toBeDefined();
+    expect(Math.abs(start.offset! - (heard + LATENCY))).toBeLessThan(0.001);
+  });
+
+  test("the resume offset does not depend on how long the transport stayed paused", async () => {
+    const { transport, scheduled } = await pauseAfterRun();
+    advance(30);
+    await transport.play();
+    const start = ctx.sources[1]!.startCalls[0]!;
+    expect(Math.abs(start.offset! - scheduled)).toBeLessThan(0.001);
+  });
+
+  test("the first position() after resuming is not ahead of the paused position", async () => {
+    const { transport, heard } = await pauseAfterRun();
+    advance(1);
+    await transport.play();
+    expect(transport.isPlaying).toBe(true);
+    expect(transport.position()).toBeLessThanOrEqual(heard + 0.001);
+  });
+
+  test("position() never goes backwards while playing after a resume", async () => {
+    const { transport } = await pauseAfterRun();
+    advance(1);
+    await transport.play();
+    let last = transport.position();
+    let steps = 0;
+    advance(1, () => {
+      const p = transport.position();
+      expect(p).toBeGreaterThanOrEqual(last - 1e-9);
+      last = p;
+      steps++;
+    });
+    expect(steps).toBeGreaterThan(10);
+    expect(last).toBeGreaterThan(0);
+  });
+
+  test("pause(at) shows `at` and play() starts the new source exactly at `at`", async () => {
+    ctx.outputLatency = LATENCY;
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(2.2);
+    transport.pause(3);
+    expect(transport.isPlaying).toBe(false);
+    expect(transport.position()).toBeCloseTo(3, 9);
+    advance(1);
+    expect(transport.position()).toBeCloseTo(3, 9);
+    await transport.play();
+    const start = ctx.sources.at(-1)!.startCalls[0]!;
+    expect(start.offset).toBeCloseTo(3, 9);
+  });
+
+  test("seek(t) while paused shows t and play() starts the new source exactly at t", async () => {
+    ctx.outputLatency = LATENCY;
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(2.2);
+    transport.pause();
+    await transport.seek(4);
+    expect(transport.position()).toBeCloseTo(4, 9);
+    advance(1);
+    expect(transport.position()).toBeCloseTo(4, 9);
+    await transport.play();
+    const start = ctx.sources.at(-1)!.startCalls[0]!;
+    expect(start.offset).toBeCloseTo(4, 9);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 6. Click-free stop and start
+// ---------------------------------------------------------------------------
+
+describe("Transport: click-free stop and start", () => {
+  test("fadeTime defaults to 0.005 s", () => {
+    const transport = makeTransport(10);
+    expect(transport.fadeTime).toBe(0.005);
+  });
+
+  test("starting a source sets the gain to 0 at the start time and ramps to the level over fadeTime", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    const when = ctx.sources[0]!.startCalls[0]!.when;
+    const calls = gainParam().calls;
+    const zero = calls.findIndex((c) => c.type === "set" && c.value === 0 && near(c.time, when));
+    const ramp = calls.findIndex(
+      (c) => c.type === "ramp" && near(c.value, 1) && near(c.time, when + transport.fadeTime),
+    );
+    expect(zero).toBeGreaterThanOrEqual(0);
+    expect(ramp).toBeGreaterThan(zero);
+  });
+
+  test("the fade-in ramps to the volume level set before playing", async () => {
+    const transport = makeTransport(10);
+    transport.volume = 0.5;
+    await transport.play(0);
+    const when = ctx.sources[0]!.startCalls[0]!.when;
+    const ramp = gainParam().calls.find((c) => c.type === "ramp" && near(c.time, when + transport.fadeTime));
+    expect(ramp).toBeDefined();
+    expect(ramp!.type === "ramp" && ramp!.value).toBeCloseTo(0.5, 9);
+  });
+
+  test("the fade-in length follows fadeTime", async () => {
+    const transport = makeTransport(10);
+    transport.fadeTime = 0.02;
+    await transport.play(0);
+    const when = ctx.sources[0]!.startCalls[0]!.when;
+    const ramp = gainParam().calls.find((c) => c.type === "ramp" && near(c.value, 1));
+    expect(ramp).toBeDefined();
+    expect(ramp!.time).toBeCloseTo(when + 0.02, 6);
+  });
+
+  test("pause() ramps the gain to 0 over fadeTime from the current time", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    const now = ctx.currentTime;
+    transport.pause();
+    const after = gainParam().calls.slice(mark);
+    const ramp = after.find((c) => c.type === "ramp");
+    expect(ramp).toBeDefined();
+    expect(ramp!.type === "ramp" && ramp!.value).toBe(0);
+    expect(ramp!.time).toBeCloseTo(now + transport.fadeTime, 6);
+  });
+
+  test("the fade-out starts from the current level at the current time", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    const now = ctx.currentTime;
+    transport.pause();
+    const after = gainParam().calls.slice(mark);
+    const rampAt = after.findIndex((c) => c.type === "ramp");
+    const anchor = after.slice(0, rampAt).find((c) => c.type === "set" && near(c.time, now));
+    expect(anchor).toBeDefined();
+    expect(anchor!.type === "set" && anchor!.value).toBeCloseTo(1, 9);
+  });
+
+  test("pause() stops the source at currentTime + fadeTime", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const now = ctx.currentTime;
+    transport.pause();
+    const src = ctx.sources[0]!;
+    expect(src.stopCalls).toBeGreaterThanOrEqual(1);
+    expect(src.stopWhens.at(-1)).toBeDefined();
+    expect(src.stopWhens.at(-1)!).toBeCloseTo(now + transport.fadeTime, 6);
+  });
+
+  test("the fade-out and the stop time follow fadeTime", async () => {
+    const transport = makeTransport(10);
+    transport.fadeTime = 0.05;
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    const now = ctx.currentTime;
+    transport.pause();
+    const ramp = gainParam().calls.slice(mark).find((c) => c.type === "ramp");
+    expect(ramp!.time).toBeCloseTo(now + 0.05, 6);
+    expect(ctx.sources[0]!.stopWhens.at(-1)!).toBeCloseTo(now + 0.05, 6);
+  });
+
+  test("seek() while playing fades out and stops the old source at currentTime + fadeTime", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    const now = ctx.currentTime;
+    await transport.seek(5);
+    const fadeOut = gainParam()
+      .calls.slice(mark)
+      .find((c) => c.type === "ramp" && c.value === 0);
+    expect(fadeOut).toBeDefined();
+    expect(fadeOut!.time).toBeCloseTo(now + transport.fadeTime, 6);
+    expect(ctx.sources[0]!.stopWhens.at(-1)).toBeDefined();
+    expect(ctx.sources[0]!.stopWhens.at(-1)!).toBeCloseTo(now + transport.fadeTime, 6);
+  });
+
+  test("seek() while playing fades the new source in", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    await transport.seek(5);
+    const when = ctx.sources[1]!.startCalls[0]!.when;
+    const after = gainParam().calls.slice(mark);
+    const zero = after.findIndex((c) => c.type === "set" && c.value === 0 && near(c.time, when));
+    const ramp = after.findIndex((c) => c.type === "ramp" && near(c.value, 1) && near(c.time, when + transport.fadeTime));
+    expect(zero).toBeGreaterThanOrEqual(0);
+    expect(ramp).toBeGreaterThan(zero);
+  });
+
+  test("play() while already playing fades out and stops the old source at currentTime + fadeTime", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    const now = ctx.currentTime;
+    await transport.play(5);
+    const fadeOut = gainParam()
+      .calls.slice(mark)
+      .find((c) => c.type === "ramp" && c.value === 0);
+    expect(fadeOut).toBeDefined();
+    expect(fadeOut!.time).toBeCloseTo(now + transport.fadeTime, 6);
+    expect(ctx.sources[0]!.stopWhens.at(-1)).toBeDefined();
+    expect(ctx.sources[0]!.stopWhens.at(-1)!).toBeCloseTo(now + transport.fadeTime, 6);
+  });
+
+  test("setBuffer() while playing fades out and stops the old source at currentTime + fadeTime", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    const now = ctx.currentTime;
+    transport.setBuffer(fakeBuffer(20) as any);
+    const fadeOut = gainParam()
+      .calls.slice(mark)
+      .find((c) => c.type === "ramp" && c.value === 0);
+    expect(fadeOut).toBeDefined();
+    expect(fadeOut!.time).toBeCloseTo(now + transport.fadeTime, 6);
+    expect(ctx.sources[0]!.stopWhens.at(-1)).toBeDefined();
+    expect(ctx.sources[0]!.stopWhens.at(-1)!).toBeCloseTo(now + transport.fadeTime, 6);
+  });
+
+  test("position() right after pause() is the heard position at the pause call", async () => {
+    ctx.outputLatency = 0.2;
+    const transport = makeTransport(10);
+    transport.fadeTime = 0.05;
+    await transport.play(0);
+    advance(2);
+    const heard = transport.position();
+    transport.pause();
+    expect(Math.abs(transport.position() - heard)).toBeLessThan(0.001);
+  });
+
+  test("setting volume while playing applies the level immediately", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    const mark = gainParam().calls.length;
+    const now = ctx.currentTime;
+    transport.volume = 0.4;
+    const param = gainParam();
+    const viaValue = near(param.value, 0.4);
+    const viaSchedule = param.calls
+      .slice(mark)
+      .some((c) => c.type === "set" && near(c.value, 0.4) && c.time <= now + 1e-6);
+    expect(viaValue || viaSchedule).toBe(true);
+  });
+
+  test("the volume set while playing is the level of the next fade-in", async () => {
+    const transport = makeTransport(10);
+    await transport.play(0);
+    advance(1);
+    transport.volume = 0.4;
+    transport.pause();
+    advance(1);
+    const mark = gainParam().calls.length;
+    await transport.play();
+    const when = ctx.sources[1]!.startCalls[0]!.when;
+    const ramp = gainParam()
+      .calls.slice(mark)
+      .find((c) => c.type === "ramp" && near(c.time, when + transport.fadeTime));
+    expect(ramp).toBeDefined();
+    expect(ramp!.type === "ramp" && ramp!.value).toBeCloseTo(0.4, 9);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. Smooth end of track
+// ---------------------------------------------------------------------------
+
+describe("Transport: smooth end of track", () => {
+  const LATENCY = 0.2;
+  const DURATION = 10;
+
+  /** Plays to the point where the last sample is scheduled (heard 9.8) and fires "ended". */
+  async function playToEnded() {
+    ctx.outputLatency = LATENCY;
+    const transport = makeTransport(DURATION);
+    const rec = record(transport);
+    await transport.play(0);
+    // The scheduled position reaches the duration when it is within 1 step of 10.0.
+    while (transport.clock.scheduledPosition() < DURATION - 0.005) advance(0.01);
+    ctx.sources[0]!.fireEnded();
+    return { transport, rec };
+  }
+
+  test('"ended" is emitted once with the duration and isPlaying becomes false', async () => {
+    const { transport, rec } = await playToEnded();
+    expect(rec.count("ended")).toBe(1);
+    expect(rec.last("ended")).toBe(DURATION);
+    expect(transport.isPlaying).toBe(false);
+  });
+
+  test('position() right after "ended" is the heard position, one output latency before the end', async () => {
+    const { transport } = await playToEnded();
+    expect(Math.abs(transport.position() - (DURATION - LATENCY))).toBeLessThan(0.002);
+  });
+
+  test("position() keeps rising with the audio clock after the end", async () => {
+    const { transport } = await playToEnded();
+    const before = transport.position();
+    advance(0.1);
+    expect(Math.abs(transport.position() - (before + 0.1))).toBeLessThan(0.002);
+    expect(Math.abs(transport.position() - (DURATION - LATENCY + 0.1))).toBeLessThan(0.002);
+  });
+
+  test("position() reaches exactly the duration after the tail has played out", async () => {
+    const { transport } = await playToEnded();
+    advance(0.1);
+    advance(0.5);
+    expect(transport.position()).toBe(DURATION);
+  });
+
+  test("position() stays at the duration afterwards", async () => {
+    const { transport } = await playToEnded();
+    advance(1);
+    expect(transport.position()).toBe(DURATION);
+    advance(30);
+    expect(transport.position()).toBe(DURATION);
+  });
+
+  test("position() never exceeds the duration and never goes backwards through the tail", async () => {
+    const { transport } = await playToEnded();
+    let last = transport.position();
+    advance(1, () => {
+      const p = transport.position();
+      expect(p).toBeLessThanOrEqual(DURATION);
+      expect(p).toBeGreaterThanOrEqual(last - 1e-9);
+      // No jump: at most one 10 ms step of audio time between readings.
+      expect(p - last).toBeLessThan(0.0105);
+      last = p;
+    });
+  });
+
+  test('"ended" is not emitted again while the tail plays out', async () => {
+    const { rec } = await playToEnded();
+    advance(2);
+    expect(rec.count("ended")).toBe(1);
+  });
+
+  test("play() with no argument right after a natural end starts no source, emits ended again, no play", async () => {
+    const { transport, rec } = await playToEnded();
+    const plays = rec.count("play");
+    await transport.play();
+    expect(ctx.sources).toHaveLength(1);
+    expect(rec.count("ended")).toBe(2);
+    expect(rec.count("play")).toBe(plays);
+    expect(transport.isPlaying).toBe(false);
+  });
+
+  test("play() with no argument after the tail has played out starts no source, emits ended again, no play", async () => {
+    const { transport, rec } = await playToEnded();
+    advance(1);
+    const plays = rec.count("play");
+    await transport.play();
+    expect(ctx.sources).toHaveLength(1);
+    expect(rec.count("ended")).toBe(2);
+    expect(rec.last("ended")).toBe(DURATION);
+    expect(rec.count("play")).toBe(plays);
+    expect(transport.isPlaying).toBe(false);
+    expect(transport.position()).toBe(DURATION);
   });
 });
