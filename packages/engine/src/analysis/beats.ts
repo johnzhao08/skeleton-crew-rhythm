@@ -567,10 +567,11 @@ function relatedFactor(hint: number, bpm: number): number | undefined {
  * For 1/m, every m-th beat of that sequence is kept, in the phase whose beats have the largest
  * summed envelope strength (ties: the phase holding the first beat). For m, m - 1 beats go
  * between each pair of consecutive beats, on the owning piece's fitted curve when both are in
- * the same piece, else evenly spaced, and m - 1 beats extend the first and last beat; finish
- * later drops those outside the recording. Each beat belongs to the piece of the original beat
- * at or before it, and each steady piece takes its bpm and bpmEnd from its fitted tempo at its
- * first and last beat.
+ * the same piece, else evenly spaced, and m - 1 beats extend the first and last beat; those
+ * outside the recording are dropped. Consecutive beats of one original piece form one scaled
+ * piece; evenly spaced beats between or beyond different pieces form unsteady pieces of their
+ * own. A steady scaled piece with at least two beats takes its tempo from the original fit at
+ * each beat's fractional index, and its bpm and bpmEnd from that tempo at its first and last beat.
  */
 function scalePieces(
   pieces: readonly Piece[],
@@ -588,7 +589,9 @@ function scalePieces(
       if (!seq.length || time > seq[seq.length - 1]!.time + minGap) seq.push({ time, piece: pi, index });
     }),
   );
-  const out: { time: number; piece: number }[] = [];
+  // Scaled beats; `own` is false for beats evenly spaced between or beyond different pieces.
+  // `index` is the fractional beat index within the piece, on its fit when the piece has one.
+  const out: { time: number; piece: number; index: number; own: boolean }[] = [];
   if (factor < 1) {
     const m = Math.round(1 / factor);
     let phase = 0;
@@ -601,37 +604,67 @@ function scalePieces(
         phase = ph;
       }
     }
-    for (let i = phase; i < seq.length; i += m) out.push(seq[i]!);
+    for (let i = phase; i < seq.length; i += m) out.push({ ...seq[i]!, own: true });
   } else {
     const m = Math.round(factor);
-    // Time a fraction f of the way from beat i to beat j of seq, on the fit when both share a steady piece.
-    const between = (i: number, j: number, f: number) => {
+    // Beat a fraction f of the way from beat i to beat j of seq, on the fit when both share a steady piece.
+    const between = (i: number, j: number, f: number, piece: number) => {
       const a = seq[i]!;
       const b = seq[j]!;
       const at = pieces[a.piece]!.at;
-      if (a.piece === b.piece && at) return at(a.index + f * (b.index - a.index));
-      return a.time + f * (b.time - a.time);
+      const index = a.index + f * (b.index - a.index);
+      if (a.piece !== b.piece) return { time: a.time + f * (b.time - a.time), piece, index, own: false };
+      return { time: at ? at(index) : a.time + f * (b.time - a.time), piece, index, own: true };
     };
     const n = seq.length;
-    if (n >= 2) for (let j = m - 1; j >= 1; j--) out.push({ time: between(0, 1, -j / m), piece: seq[0]!.piece });
+    if (n >= 2) for (let j = m - 1; j >= 1; j--) out.push(between(0, 1, -j / m, seq[0]!.piece));
     for (let i = 0; i < n; i++) {
-      out.push(seq[i]!);
-      if (i + 1 < n) for (let j = 1; j < m; j++) out.push({ time: between(i, i + 1, j / m), piece: seq[i]!.piece });
+      out.push({ ...seq[i]!, own: true });
+      if (i + 1 < n) for (let j = 1; j < m; j++) out.push(between(i, i + 1, j / m, seq[i]!.piece));
     }
-    if (n >= 2) for (let j = 1; j < m; j++) out.push({ time: between(n - 2, n - 1, 1 + j / m), piece: seq[n - 1]!.piece });
+    if (n >= 2) for (let j = 1; j < m; j++) out.push(between(n - 2, n - 1, 1 + j / m, seq[n - 1]!.piece));
   }
-  return pieces.map((p, pi) => {
-    const times = out.filter((b) => b.piece === pi).map((b) => b.time);
-    const tempo = (t: number) => (p.tempoAt ? p.tempoAt(t) : p.bpm) * factor;
-    const first = times[0];
-    const last = times[times.length - 1];
+  const inside = out.filter((b) => {
+    const time = Math.round(b.time * 1e6) / 1e6;
+    return time >= 0 && time < duration;
+  });
+  // Runs of consecutive beats with the same piece and ownership.
+  const runs: (typeof inside)[] = [];
+  for (const b of inside) {
+    const run = runs[runs.length - 1];
+    if (run && run[0]!.piece === b.piece && run[0]!.own === b.own) run.push(b);
+    else runs.push([b]);
+  }
+  return runs.map((run) => {
+    const p = pieces[run[0]!.piece]!;
+    const times = run.map((b) => b.time);
+    const at = p.at;
+    if (!run[0]!.own || !p.steady || !at || run.length < 2) {
+      const ibis = times.slice(1).map((t, i) => t - times[i]!);
+      const bpm = run[0]!.own || !ibis.length ? p.bpm * factor : 60 / median(ibis);
+      return { seg: p.seg, times, bpm, steady: false };
+    }
+    // Tempo at a fractional index: the fit is quadratic, so this central difference is its exact slope.
+    const tempo = (x: number) => (60 / (at(x + 0.5) - at(x - 0.5))) * factor;
+    // Fractional index at a time, interpolated between the run's beats and held beyond its ends.
+    const indexAt = (t: number) => {
+      if (t <= times[0]!) return run[0]!.index;
+      for (let i = 1; i < run.length; i++) {
+        if (t <= times[i]!) {
+          const u = (t - times[i - 1]!) / (times[i]! - times[i - 1]!);
+          return run[i - 1]!.index + u * (run[i]!.index - run[i - 1]!.index);
+        }
+      }
+      return run[run.length - 1]!.index;
+    };
     return {
       seg: p.seg,
       times,
-      steady: p.steady,
-      bpm: p.tempoAt && first !== undefined ? tempo(first) : p.bpm * factor,
-      ...(p.bpmEnd !== undefined ? { bpmEnd: p.tempoAt && last !== undefined ? tempo(last) : p.bpmEnd * factor } : {}),
-      ...(p.tempoAt ? { tempoAt: tempo } : {}),
+      steady: true,
+      bpm: tempo(run[0]!.index),
+      ...(p.bpmEnd !== undefined ? { bpmEnd: tempo(run[run.length - 1]!.index) } : {}),
+      tempoAt: (t: number) => tempo(indexAt(t)),
+      at,
     };
   });
 }
