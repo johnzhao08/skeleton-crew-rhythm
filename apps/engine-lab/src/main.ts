@@ -1,5 +1,6 @@
 import {
   addMarker,
+  analyzeInWorker,
   analyzeRecording,
   bufferToMono,
   CalibrationStore,
@@ -32,6 +33,7 @@ import {
   TapTest,
   Transport,
   visualSongTime,
+  type AnalysisProgress,
   type AnalysisResult,
   type CalibrationProfile,
   type Chart,
@@ -97,7 +99,65 @@ function laneState(session: JudgementSession): NonNullable<typeof laneRun> {
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; k: number; cal: { inputOffsetMs: number; visualOffsetMs: number } } | null = null;
 
 // ---------- Loading ----------
+const TRACK_BUTTONS = ["play", "rewind", "cue-flash", "cue-example", "cue-all-onsets", "export", "run-start"];
+
+// Progress bar under the track row, shown only while an analysis runs.
+const analysisProgress = document.createElement("div");
+analysisProgress.className = "row analysis-progress";
+analysisProgress.hidden = true;
+const analysisBar = document.createElement("progress");
+analysisBar.max = 1;
+const analysisStage = document.createElement("span");
+analysisStage.className = "muted small";
+analysisProgress.append(analysisBar, analysisStage);
+$("analysis-info").before(analysisProgress);
+
+function showProgress(p: AnalysisProgress): void {
+  analysisBar.value = p.fraction;
+  analysisStage.textContent = `Analysing · ${p.stage} · ${Math.round(p.fraction * 100)}%`;
+}
+
+let analysisWorker: Worker | null | undefined;
+/** The analysis worker, created on first use; null when this browser cannot start one. */
+function getAnalysisWorker(): Worker | null {
+  if (analysisWorker === undefined) {
+    try {
+      analysisWorker = new Worker(new URL("./analysisWorker.ts", import.meta.url), { type: "module" });
+    } catch (err) {
+      console.warn("Analysis worker unavailable, analysing on the main thread", err);
+      analysisWorker = null;
+    }
+  }
+  return analysisWorker;
+}
+
+/** Analyse in the worker, or on the main thread if the worker cannot be built or fails to load. */
+async function analyze(mono: Float32Array, sampleRate: number): Promise<{ result: AnalysisResult; where: string }> {
+  const worker = getAnalysisWorker();
+  if (worker) {
+    let onError: ((e: Event) => void) | undefined;
+    try {
+      // A worker script that fails to load reports an error event, never a message.
+      const failed = new Promise<never>((_, reject) => {
+        onError = (e) => reject(new Error(e instanceof ErrorEvent ? e.message : "worker failed"));
+        worker.addEventListener("error", onError);
+      });
+      const result = await Promise.race([analyzeInWorker(worker, mono, sampleRate, { onProgress: showProgress }), failed]);
+      return { result, where: "worker" };
+    } catch (err) {
+      console.warn("Worker analysis failed, analysing on the main thread", err);
+      worker.terminate();
+      analysisWorker = null;
+    } finally {
+      if (onError) worker.removeEventListener("error", onError);
+    }
+  }
+  return { result: analyzeRecording(mono, sampleRate, { onProgress: showProgress }), where: "main thread" };
+}
+
+let loadToken = 0;
 async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): Promise<void> {
+  const token = ++loadToken;
   $("track-info").textContent = `Decoding ${name}…`;
   const buffer = await decodeAudio(ctx, bytes);
   const recording = await describeRecording(name, bytes, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length });
@@ -110,12 +170,25 @@ async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): P
   waveform.setAudio(mono, buffer.sampleRate);
   $("track-info").textContent = `${name} · ${fmt(buffer.duration, 2)} s · ${buffer.sampleRate} Hz · ${buffer.numberOfChannels} ch · sha256 ${recording.sha256.slice(0, 12)}…`;
 
+  // The previous chart does not belong to this recording, so its controls wait for the new analysis.
+  for (const id of TRACK_BUTTONS) $<HTMLButtonElement>(id).disabled = true;
+  $("analysis-info").textContent = "";
+  showProgress({ stage: "spectral", fraction: 0 });
+  analysisProgress.hidden = false;
   const t0 = performance.now();
-  analysis = analyzeRecording(mono, buffer.sampleRate);
+  let outcome: Awaited<ReturnType<typeof analyze>>;
+  try {
+    outcome = await analyze(mono, buffer.sampleRate);
+  } finally {
+    if (token === loadToken) analysisProgress.hidden = true;
+  }
+  // A newer load started while this one was analysing; its result wins.
+  if (token !== loadToken) return;
+  analysis = outcome.result;
   const ms = performance.now() - t0;
   const bpms = analysis.tempo.bpm;
   const lines = [
-    `Analysis ${ms.toFixed(0)} ms · ${analysis.onsets.length} onsets · ${analysis.beats.length} beats · tempo ${Math.min(...bpms).toFixed(1)}–${Math.max(...bpms).toFixed(1)} BPM`,
+    `Analysis ${ms.toFixed(0)} ms (${outcome.where}) · ${analysis.onsets.length} onsets · ${analysis.beats.length} beats · tempo ${Math.min(...bpms).toFixed(1)}–${Math.max(...bpms).toFixed(1)} BPM`,
   ];
   if (truth) {
     const loud = [...new Set(truth.hits.filter((h) => h.instrument !== "hat").map((h) => h.time))];
@@ -133,7 +206,7 @@ async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): P
   selectedId = null;
   viewStart = 0;
   onChartChanged();
-  for (const id of ["play", "rewind", "cue-flash", "cue-example", "cue-all-onsets", "export", "run-start"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of TRACK_BUTTONS) $<HTMLButtonElement>(id).disabled = false;
 }
 
 $("load-demo").onclick = async () => {
