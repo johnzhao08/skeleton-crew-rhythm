@@ -33,6 +33,13 @@ export interface BeatTrackOptions {
    * low band) before the double-tempo ratio is trusted. A quiet, unrhythmic low band falls below it.
    */
   doubleTempoMinLowSalience?: number;
+  /**
+   * Expected tempo (BPM). The global tempo is searched only within 6% of it and the
+   * double-tempo rule is skipped; [minBpm, maxBpm] widens to include that range.
+   */
+  tempoHint?: number;
+  /** Each steady-segment beat moves to the nearest onset within this radius (seconds). 0 disables. */
+  steadySnapRadius?: number;
 }
 
 export interface TempoSegment {
@@ -50,6 +57,12 @@ export interface TempoSegment {
   steady: boolean;
 }
 
+export interface TempoCandidate {
+  bpm: number;
+  /** Comb salience relative to the chosen global tempo, in (0, 1]. */
+  score: number;
+}
+
 export interface TempoCurve {
   /** Window centre times in seconds. */
   times: number[];
@@ -57,6 +70,11 @@ export interface TempoCurve {
   bpm: number[];
   /** Stretches of constant tempo, in time order. */
   segments: TempoSegment[];
+  /**
+   * Distinct global tempo candidates, best first, at most 5. The first is the chosen global
+   * tempo with score 1; the half and double of it are included when inside the tempo range.
+   */
+  candidates: TempoCandidate[];
 }
 
 /** Default minimum normalised comb salience; white noise falls below it. */
@@ -77,11 +95,51 @@ export interface BeatTrackResult {
  * replaced by the fitted grid aligned to the onsets.
  */
 export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): BeatTrackResult {
+  const hint = options.tempoHint !== undefined && options.tempoHint > 0 ? options.tempoHint : undefined;
+  if (hint !== undefined) {
+    // A hint at a simple ratio of the unhinted tempo keeps the unhinted beats and scales them,
+    // so the hinted beats share their phase and tempo changes.
+    const plain = trackPieces(sf, { ...options, tempoHint: undefined }, false);
+    const factor = plain?.finish ? relatedFactor(hint, plain.candidates[0]!.bpm) : undefined;
+    if (plain?.finish && factor !== undefined) {
+      const candidates = trackPieces(sf, options, true)?.candidates ?? [];
+      const maxBpm = Math.max(options.maxBpm ?? 190, hint * (1 + HINT_RANGE));
+      return plain.finish(scalePieces(plain.pieces, factor, plain.strengthAt, plain.duration, plain.minGap), factor, 0.25 * (60 / maxBpm), candidates);
+    }
+  }
+  const tracked = trackPieces(sf, options, false);
+  return tracked?.finish ? tracked.finish(tracked.pieces, 1, tracked.minGap, tracked.candidates) : noBeats();
+}
+
+/** Result of trackPieces; only candidates when they were all that was asked for. */
+interface Tracking {
+  candidates: TempoCandidate[];
+  pieces: Piece[];
+  strengthAt: (t: number) => number;
+  /** Default minimum spacing of reported beats, seconds. */
+  minGap: number;
+  /** Recording length in seconds; reported beats lie inside [0, duration). */
+  duration: number;
+  /**
+   * Steps 8 and 9 on the given pieces: beats and the tempo curve, with the window tempo
+   * multiplied by `scale`. Absent when only the candidates were asked for.
+   */
+  finish?: (pieces: readonly Piece[], scale: number, minGap: number, candidates: TempoCandidate[]) => BeatTrackResult;
+}
+
+function noBeats(): BeatTrackResult {
+  return { beats: [], tempo: { times: [], bpm: [], segments: [], candidates: [] } };
+}
+
+/** Steps 1 to 7 of trackBeats; null when there are no beats to report. Stops after the candidates when asked. */
+function trackPieces(sf: SpectralFlux, options: BeatTrackOptions, candidatesOnly: boolean): Tracking | null {
   const fr = sf.frameRate;
   const toSec = (f: number) => (f * sf.hop) / sf.sampleRate;
-  const minBpm = options.minBpm ?? 70;
-  const maxBpm = options.maxBpm ?? 190;
-  const preferred = options.preferredBpm ?? 120;
+  const hint = options.tempoHint !== undefined && options.tempoHint > 0 ? options.tempoHint : undefined;
+  const minBpm = Math.min(options.minBpm ?? 70, hint !== undefined ? hint * (1 - HINT_RANGE) : Infinity);
+  const maxBpm = Math.max(options.maxBpm ?? 190, hint !== undefined ? hint * (1 + HINT_RANGE) : 0);
+  // A hint also centres the tempo prior, so windowed tempo is not pulled back towards 120 BPM.
+  const preferred = hint ?? options.preferredBpm ?? 120;
   const winFrames = Math.max(1, Math.round((options.window ?? 8) * fr));
   const hopFrames = Math.max(1, Math.round((options.windowHop ?? 1) * fr));
   const tightness = options.tightness ?? 400;
@@ -89,11 +147,10 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   const jumpCost = options.tempoJumpCost ?? 6;
 
   const n = sf.flux.length;
-  const none: BeatTrackResult = { beats: [], tempo: { times: [], bpm: [], segments: [] } };
   // Silence: no flux means no onsets to track.
   let maxFlux = 0;
   for (const v of sf.flux) if (v > maxFlux) maxFlux = v;
-  if (n === 0 || maxFlux <= 1e-9) return none;
+  if (n === 0 || maxFlux <= 1e-9) return null;
   const env = standardize(sf.flux);
   const duration = options.duration ?? toSec(n);
   const minSalience = options.minSalience ?? MIN_SALIENCE;
@@ -105,11 +162,15 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   const sm = smooth(env);
 
   // 1. Global tempo from a comb over the whole-track autocorrelation.
+  // With a hint, only lags within 6% of the hinted tempo are searched.
   const globalAcf = autocorrelation(sm, 0, n, Math.ceil(4 * lagMax));
-  let globalLag = lagMin;
+  const globalScoreAt = (lag: number) => comb(globalAcf, lag) * prior(lag);
+  const searchMin = hint !== undefined ? Math.max(lagMin, (60 * fr) / (hint * (1 + HINT_RANGE))) : lagMin;
+  const searchMax = hint !== undefined ? Math.min(lagMax, (60 * fr) / (hint * (1 - HINT_RANGE))) : lagMax;
+  let globalLag = searchMin;
   let globalScore = -Infinity;
-  for (let lag = lagMin; lag <= lagMax; lag += 0.25) {
-    const v = comb(globalAcf, lag) * prior(lag);
+  for (let lag = searchMin; lag <= searchMax; lag += 0.25) {
+    const v = globalScoreAt(lag);
     if (v > globalScore) {
       globalScore = v;
       globalLag = lag;
@@ -122,7 +183,7 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   let acf0 = 0;
   for (const v of sm) acf0 += (v - smMean) ** 2;
   acf0 /= n;
-  if (!(acf0 > 0)) return none;
+  if (!(acf0 > 0)) return null;
   // A tempo that changes across the track smears the whole-track ACF (a 100 to 130 BPM
   // accelerando measures 0.10, white noise 0.05 to 0.09), so a clear periodicity in most
   // analysis windows also passes. Noise windows measure about 0.11 there, a steady beat 0.6 or more.
@@ -130,14 +191,14 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     comb(globalAcf, globalLag) / acf0 < minSalience &&
     windowedSalience(sm, winFrames, hopFrames, lagMin, lagMax) < 2 * minSalience
   )
-    return none;
+    return null;
   // Double tempo: when the kick lands on every beat, the low band repeats at half
   // the global lag about as strongly as at the global lag. Heuristic tuned on
   // synthetic tracks with a kick on every beat; skipped without low-band periodicity.
   // The low band is not smoothed: smoothing raised the 90 BPM-with-hats ratio from
   // 0.64 to 0.77 and made it double, while 180 BPM only measures 0.81 unsmoothed.
   const half = globalLag / 2;
-  if (half >= lagMin && half <= lagMax) {
+  if (hint === undefined && half >= lagMin && half <= lagMax) {
     const low = standardize(sf.bands[0]);
     const lowAcf = autocorrelation(low, 0, n, Math.ceil(globalLag) + 1);
     let low0 = 0;
@@ -151,6 +212,10 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     )
       globalLag = half;
   }
+  const candidates = tempoCandidates(globalScoreAt, globalLag, lagMin, lagMax, fr);
+  const strengthAt = (t: number) => localMax(env, Math.min(n - 1, Math.max(0, Math.round(t * fr))), 3);
+  const minGap = 0.25 * (60 / maxBpm);
+  if (candidatesOnly) return { candidates, pieces: [], strengthAt, minGap, duration };
 
   // 2. Windowed salience over candidate lags around the global tempo.
   const cands: number[] = [];
@@ -308,7 +373,6 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   // linearly changing tempo, aligned to the onsets.
   const onsets = [...(options.onsets ?? [])].sort((a, b) => a - b);
   const phaseRadius = options.phaseRadius ?? 0.03;
-  const strengthAt = (t: number) => localMax(env, Math.min(n - 1, Math.max(0, Math.round(t * fr))), 3);
   const pieces: Piece[] = [];
   for (let si = 0; si < segs.length; si++) {
     const P = toSec(segs[si]!.P);
@@ -411,7 +475,11 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
       const grid: number[] = [];
       for (let k = first; k <= last; k++) grid.push(evalFit(fit, k));
       const shift = phaseShift(grid, onsets, phaseRadius);
-      const times = grid.map((g) => g + shift);
+      const times = snapToOnsets(
+        grid.map((g) => g + shift),
+        onsets,
+        options.steadySnapRadius ?? 0,
+      );
       const tempoAt = (k: number) => 60 / (fit.c1 + 2 * fit.c2 * (k - fit.k0));
       pieces.push({
         seg: si,
@@ -420,66 +488,275 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
         ...(fit.c2 !== 0 ? { bpmEnd: tempoAt(last) } : {}),
         steady: true,
         tempoAt: (t) => tempoAt(first + nearestIndex(times, t)),
+        at: (x) => evalFit(fit, first + x) + shift,
       });
     }
   }
-  const out = pieces.flatMap((p, pi) => p.times.map((time) => ({ time, seg: pi })));
+  const finish = (pieces: readonly Piece[], scale: number, minGap: number, candidates: TempoCandidate[]): BeatTrackResult => {
+    const out = pieces.flatMap((p, pi) => p.times.map((time) => ({ time, seg: pi })));
 
-  // 8. Drop beats outside the recording or too close to the previous one.
-  const minGap = 0.25 * (60 / maxBpm);
-  const kept: { time: number; seg: number }[] = [];
-  for (const b of out) {
-    // Round before the bounds check so rounding cannot push a beat onto duration.
-    const time = Math.round(b.time * 1e6) / 1e6;
-    if (time < 0 || time >= duration) continue;
-    if (!kept.length || time > kept[kept.length - 1]!.time + minGap) kept.push({ time, seg: b.seg });
+    // 8. Drop beats outside the recording or too close to the previous one.
+    const kept: { time: number; seg: number }[] = [];
+    for (const b of out) {
+      // Round before the bounds check so rounding cannot push a beat onto duration.
+      const time = Math.round(b.time * 1e6) / 1e6;
+      if (time < 0 || time >= duration) continue;
+      if (!kept.length || time > kept[kept.length - 1]!.time + minGap) kept.push({ time, seg: b.seg });
+    }
+
+    const strengths = kept.map((b) => strengthAt(b.time));
+    let maxStrength = 1e-9;
+    for (const v of strengths) if (v > maxStrength) maxStrength = v;
+    const beats: Marker[] = kept.map((b, i) => ({
+      id: `b-${String(i + 1).padStart(4, "0")}`,
+      kind: "beat",
+      time: b.time,
+      strength: Math.round(Math.min(1, Math.max(0, strengths[i]! / maxStrength)) * 1e6) / 1e6,
+      origin: "detected",
+    }));
+
+    // 9. Segment summaries; steady segments set their part of the tempo curve from their fit.
+    const bpm = windowLags.map((lag) => ((60 * fr) / lag) * scale);
+    const segments: TempoSegment[] = [];
+    const reported: { seg: number; start: number; end: number; tempoAt?: (t: number) => number }[] = [];
+    pieces.forEach((p, pi) => {
+      const times = beats.filter((_, i) => kept[i]!.seg === pi).map((b) => b.time);
+      if (!times.length) return;
+      const start = times[0]!;
+      const end = times[times.length - 1]!;
+      segments.push({ start, end, bpm: p.bpm, ...(p.bpmEnd !== undefined ? { bpmEnd: p.bpmEnd } : {}), steady: p.steady });
+      reported.push({ seg: p.seg, start, end, tempoAt: p.tempoAt });
+    });
+    for (let si = 0; si < segs.length; si++) {
+      const own = reported.filter((r) => r.seg === si);
+      for (let w = segs[si]!.from; w < segs[si]!.to; w++) {
+        // The window takes the tempo of the nearest reported part of its segment, if that part is steady.
+        const t = toSec(centres[w]!);
+        let near: (typeof own)[number] | undefined;
+        let dist = Infinity;
+        for (const r of own) {
+          const d = Math.max(r.start - t, t - r.end, 0);
+          if (d < dist) {
+            dist = d;
+            near = r;
+          }
+        }
+        if (near?.tempoAt) bpm[w] = near.tempoAt(t);
+      }
+    }
+
+    return {
+      beats,
+      tempo: { times: centres.map(toSec), bpm, segments, candidates },
+    };
+  };
+  return { candidates, pieces, strengthAt, minGap, duration, finish };
+}
+
+/** Largest distance, as a fraction, between a hint and a simple ratio of the unhinted tempo. */
+const RELATED_RANGE = 0.03;
+
+/** The factor 1/3, 1/2, 2 or 3 within RELATED_RANGE of hint / bpm, or undefined. */
+function relatedFactor(hint: number, bpm: number): number | undefined {
+  return [1 / 2, 2, 1 / 3, 3].find((f) => Math.abs(hint / bpm / f - 1) <= RELATED_RANGE);
+}
+
+/**
+ * Pieces at `factor` times their tempo, scaling the ordered beats of the whole tracking as
+ * trackBeats would report them unhinted (inside [0, duration), at least `minGap` apart).
+ * For 1/m, every m-th beat of that sequence is kept, in the phase whose beats have the largest
+ * summed envelope strength (ties: the phase holding the first beat). For m, m - 1 beats go
+ * between each pair of consecutive beats, on the owning piece's fitted curve when both are in
+ * the same piece, else evenly spaced, and m - 1 beats extend the first and last beat; those
+ * outside the recording are dropped. Consecutive beats of one original piece form one scaled
+ * piece; evenly spaced beats between or beyond different pieces form unsteady pieces of their
+ * own. A steady scaled piece with at least two beats takes its tempo from the original fit at
+ * each beat's fractional index, and its bpm and bpmEnd from that tempo at its first and last beat.
+ */
+function scalePieces(
+  pieces: readonly Piece[],
+  factor: number,
+  strengthAt: (t: number) => number,
+  duration: number,
+  minGap: number,
+): Piece[] {
+  // The unhinted beats in order, each with its piece and index within the piece.
+  const seq: { time: number; piece: number; index: number }[] = [];
+  pieces.forEach((p, pi) =>
+    p.times.forEach((t, index) => {
+      const time = Math.round(t * 1e6) / 1e6;
+      if (time < 0 || time >= duration) return;
+      if (!seq.length || time > seq[seq.length - 1]!.time + minGap) seq.push({ time, piece: pi, index });
+    }),
+  );
+  // Scaled beats; `own` is false for beats evenly spaced between or beyond different pieces.
+  // `index` is the fractional beat index within the piece, on its fit when the piece has one.
+  const out: { time: number; piece: number; index: number; own: boolean }[] = [];
+  if (factor < 1) {
+    const m = Math.round(1 / factor);
+    let phase = 0;
+    let best = -Infinity;
+    for (let ph = 0; ph < m; ph++) {
+      let sum = 0;
+      for (let i = ph; i < seq.length; i += m) sum += strengthAt(seq[i]!.time);
+      if (sum > best) {
+        best = sum;
+        phase = ph;
+      }
+    }
+    for (let i = phase; i < seq.length; i += m) out.push({ ...seq[i]!, own: true });
+  } else {
+    const m = Math.round(factor);
+    // Beat a fraction f of the way from beat i to beat j of seq, on the fit when both share a steady piece.
+    const between = (i: number, j: number, f: number, piece: number) => {
+      const a = seq[i]!;
+      const b = seq[j]!;
+      const at = pieces[a.piece]!.at;
+      const index = a.index + f * (b.index - a.index);
+      if (a.piece !== b.piece) return { time: a.time + f * (b.time - a.time), piece, index, own: false };
+      return { time: at ? at(index) : a.time + f * (b.time - a.time), piece, index, own: true };
+    };
+    const n = seq.length;
+    if (n >= 2) for (let j = m - 1; j >= 1; j--) out.push(between(0, 1, -j / m, seq[0]!.piece));
+    for (let i = 0; i < n; i++) {
+      out.push({ ...seq[i]!, own: true });
+      if (i + 1 < n) for (let j = 1; j < m; j++) out.push(between(i, i + 1, j / m, seq[i]!.piece));
+    }
+    if (n >= 2) for (let j = 1; j < m; j++) out.push(between(n - 2, n - 1, 1 + j / m, seq[n - 1]!.piece));
   }
-
-  const strengths = kept.map((b) => strengthAt(b.time));
-  let maxStrength = 1e-9;
-  for (const v of strengths) if (v > maxStrength) maxStrength = v;
-  const beats: Marker[] = kept.map((b, i) => ({
-    id: `b-${String(i + 1).padStart(4, "0")}`,
-    kind: "beat",
-    time: b.time,
-    strength: Math.round(Math.min(1, Math.max(0, strengths[i]! / maxStrength)) * 1e6) / 1e6,
-    origin: "detected",
-  }));
-
-  // 9. Segment summaries; steady segments set their part of the tempo curve from their fit.
-  const bpm = windowLags.map((lag) => (60 * fr) / lag);
-  const segments: TempoSegment[] = [];
-  const reported: { seg: number; start: number; end: number; tempoAt?: (t: number) => number }[] = [];
-  pieces.forEach((p, pi) => {
-    const times = beats.filter((_, i) => kept[i]!.seg === pi).map((b) => b.time);
-    if (!times.length) return;
-    const start = times[0]!;
-    const end = times[times.length - 1]!;
-    segments.push({ start, end, bpm: p.bpm, ...(p.bpmEnd !== undefined ? { bpmEnd: p.bpmEnd } : {}), steady: p.steady });
-    reported.push({ seg: p.seg, start, end, tempoAt: p.tempoAt });
+  const inside = out.filter((b) => {
+    const time = Math.round(b.time * 1e6) / 1e6;
+    return time >= 0 && time < duration;
   });
-  for (let si = 0; si < segs.length; si++) {
-    const own = reported.filter((r) => r.seg === si);
-    for (let w = segs[si]!.from; w < segs[si]!.to; w++) {
-      // The window takes the tempo of the nearest reported part of its segment, if that part is steady.
-      const t = toSec(centres[w]!);
-      let near: (typeof own)[number] | undefined;
-      let dist = Infinity;
-      for (const r of own) {
-        const d = Math.max(r.start - t, t - r.end, 0);
-        if (d < dist) {
-          dist = d;
-          near = r;
+  // Runs of consecutive beats with the same piece and ownership.
+  const runs: (typeof inside)[] = [];
+  for (const b of inside) {
+    const run = runs[runs.length - 1];
+    if (run && run[0]!.piece === b.piece && run[0]!.own === b.own) run.push(b);
+    else runs.push([b]);
+  }
+  return runs.map((run) => {
+    const p = pieces[run[0]!.piece]!;
+    const times = run.map((b) => b.time);
+    const at = p.at;
+    if (!run[0]!.own || !p.steady || !at || run.length < 2) {
+      const ibis = times.slice(1).map((t, i) => t - times[i]!);
+      const bpm = run[0]!.own || !ibis.length ? p.bpm * factor : 60 / median(ibis);
+      return { seg: p.seg, times, bpm, steady: false };
+    }
+    // Tempo at a fractional index: the fit is quadratic, so this central difference is its exact slope.
+    const tempo = (x: number) => (60 / (at(x + 0.5) - at(x - 0.5))) * factor;
+    // Fractional index at a time, interpolated between the run's beats and held beyond its ends.
+    const indexAt = (t: number) => {
+      if (t <= times[0]!) return run[0]!.index;
+      for (let i = 1; i < run.length; i++) {
+        if (t <= times[i]!) {
+          const u = (t - times[i - 1]!) / (times[i]! - times[i - 1]!);
+          return run[i - 1]!.index + u * (run[i]!.index - run[i - 1]!.index);
         }
       }
-      if (near?.tempoAt) bpm[w] = near.tempoAt(t);
+      return run[run.length - 1]!.index;
+    };
+    return {
+      seg: p.seg,
+      times,
+      steady: true,
+      bpm: tempo(run[0]!.index),
+      ...(p.bpmEnd !== undefined ? { bpmEnd: tempo(run[run.length - 1]!.index) } : {}),
+      tempoAt: (t: number) => tempo(indexAt(t)),
+      at,
+    };
+  });
+}
+
+/** Half of the width of the global tempo search around a tempo hint, as a fraction. */
+const HINT_RANGE = 0.06;
+
+/**
+ * Global tempo candidates from the whole-track comb score: the chosen lag first with
+ * score 1, then its half and double tempo when inside [lagMin, lagMax], then the
+ * strongest other local maxima, at most 5 and at least 2% apart. Each lag is refined
+ * on a 0.01-frame grid within a quarter frame; scores are relative to the chosen lag.
+ */
+function tempoCandidates(scoreAt: (lag: number) => number, chosen: number, lagMin: number, lagMax: number, fr: number): TempoCandidate[] {
+  const refine = (lag: number) => {
+    let best = lag;
+    let bestScore = scoreAt(lag);
+    for (let l = Math.max(lagMin, lag - 0.25); l <= Math.min(lagMax, lag + 0.25); l += 0.01) {
+      const v = scoreAt(l);
+      if (v > bestScore) {
+        bestScore = v;
+        best = l;
+      }
+    }
+    return best;
+  };
+  const top = refine(chosen);
+  const ref = scoreAt(top);
+  const relative = (lag: number) => {
+    const r = ref > 0 ? scoreAt(lag) / ref : 0;
+    return Math.min(1, Math.max(MIN_CANDIDATE_SCORE, r));
+  };
+  const out: { lag: number; score: number }[] = [{ lag: top, score: 1 }];
+  const distinct = (lag: number) => out.every((c) => Math.abs(Math.log(lag / c.lag)) > 0.02);
+  const forced: { lag: number; score: number }[] = [];
+  for (const lag of [top * 2, top / 2]) {
+    if (lag < lagMin || lag > lagMax) continue;
+    const r = refine(lag);
+    forced.push({ lag: r, score: relative(r) });
+  }
+  for (const c of forced.sort((a, b) => b.score - a.score)) if (distinct(c.lag)) out.push(c);
+  const peaks: { lag: number; score: number }[] = [];
+  for (let lag = lagMin + 0.25; lag + 0.25 <= lagMax; lag += 0.25) {
+    const v = scoreAt(lag);
+    if (v > 0 && v >= scoreAt(lag - 0.25) && v > scoreAt(lag + 0.25)) {
+      const r = refine(lag);
+      peaks.push({ lag: r, score: relative(r) });
     }
   }
+  for (const c of peaks.sort((a, b) => b.score - a.score)) {
+    if (out.length >= MAX_CANDIDATES) break;
+    if (distinct(c.lag)) out.push(c);
+  }
+  const [first, ...rest] = out;
+  return [first!, ...rest.sort((a, b) => b.score - a.score)].map((c) => ({ bpm: (60 * fr) / c.lag, score: c.score }));
+}
 
-  return {
-    beats,
-    tempo: { times: centres.map(toSec), bpm, segments },
-  };
+/** At most this many tempo candidates are reported. */
+const MAX_CANDIDATES = 5;
+
+/** Score given to a weak forced half or double tempo candidate, so every score stays above 0. */
+const MIN_CANDIDATE_SCORE = 1e-3;
+
+/**
+ * Move each beat to the nearest onset within the radius, keeping beats strictly
+ * increasing: a beat stays put when no onset is that close or when moving would reorder it.
+ */
+function snapToOnsets(times: readonly number[], onsets: readonly number[], radius: number): number[] {
+  if (!(radius > 0) || !onsets.length) return [...times];
+  const out: number[] = [];
+  for (let i = 0; i < times.length; i++) {
+    const t = times[i]!;
+    let lo = 0;
+    let hi = onsets.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (onsets[mid]! < t) lo = mid + 1;
+      else hi = mid;
+    }
+    let best = t;
+    let dist = radius;
+    for (const o of [onsets[lo - 1], onsets[lo]]) {
+      if (o !== undefined && Math.abs(o - t) <= dist) {
+        dist = Math.abs(o - t);
+        best = o;
+      }
+    }
+    const prev = out.length ? out[out.length - 1]! : -Infinity;
+    const next = i + 1 < times.length ? times[i + 1]! : Infinity;
+    out.push(best > prev && best < next ? best : t);
+  }
+  return out;
 }
 
 /** Beats of one part of the output, with the tempo summary reported for them. */
@@ -492,6 +769,8 @@ interface Piece {
   steady: boolean;
   /** Tempo of a steady piece at a time, BPM. */
   tempoAt?: (t: number) => number;
+  /** Fitted time of a steady piece at a fractional beat index; index 0 is the first grid beat. */
+  at?: (x: number) => number;
 }
 
 /** time = c0 + c1 (k - k0) + c2 (k - k0)^2 for beat index k; c2 is 0 for a constant tempo. */

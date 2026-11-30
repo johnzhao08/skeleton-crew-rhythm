@@ -9,6 +9,13 @@ export interface AnalysisOptions {
   beats?: BeatTrackOptions;
   /** Snap each beat onto an onset this close (seconds) for ms accuracy. 0 disables. */
   beatSnap?: number;
+  /** Expected tempo (BPM); see BeatTrackOptions.tempoHint. Overrides beats.tempoHint. */
+  tempoHint?: number;
+  /**
+   * After a steady segment's grid is aligned, move each of its beats to the nearest onset
+   * within this radius (seconds). Default 0: steady beats stay on the grid.
+   */
+  beatSnapSteady?: number;
 }
 
 export interface AnalysisResult {
@@ -48,7 +55,9 @@ export function analyzeRecording(
   const { beats, tempo } = trackBeats(sf, {
     onsets: onsets.map((o) => o.time),
     ...options.beats,
+    ...(options.tempoHint !== undefined ? { tempoHint: options.tempoHint } : {}),
     phaseRadius: snap,
+    steadySnapRadius: options.beatSnapSteady ?? 0,
     duration,
   });
   // Steady segments are already aligned to the onsets; only free beats are snapped one by one.
