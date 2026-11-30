@@ -729,6 +729,24 @@ describe("Transport: smooth end of track", () => {
   const LATENCY = 0.2;
   const DURATION = 10;
 
+  test('"ended" delivered later than the output latency never lets the position pass the duration', async () => {
+    ctx.outputLatency = LATENCY;
+    const transport = makeTransport(DURATION);
+    await transport.play(0);
+    while (transport.clock.scheduledPosition() < DURATION - 0.005) advance(0.01);
+    let last = transport.position();
+    for (let i = 0; i < 40; i++) {
+      advance(0.01);
+      const p = transport.position();
+      expect(p).toBeLessThanOrEqual(DURATION);
+      expect(p).toBeGreaterThanOrEqual(last - 1e-9);
+      last = p;
+    }
+    ctx.sources[0]!.fireEnded();
+    expect(transport.position()).toBeGreaterThanOrEqual(last - 1e-9);
+    expect(transport.position()).toBeLessThanOrEqual(DURATION);
+  });
+
   test('"ended" delivered late does not move the position backwards or restart the tail', async () => {
     ctx.outputLatency = LATENCY;
     const transport = makeTransport(DURATION);
