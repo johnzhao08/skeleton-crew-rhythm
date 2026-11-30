@@ -69,7 +69,9 @@ export class Transport {
 
   /** Song time the listener hears now. */
   position(): number {
-    return this.clock.heard();
+    const heard = this.clock.heard();
+    // The listener can never be past the end of the buffer, even before "ended" arrives.
+    return this.buffer ? Math.min(heard, this.buffer.duration) : heard;
   }
 
   async play(from = this.clock.isPlaying ? this.clock.scheduledPosition() : this.resumeAt): Promise<void> {
