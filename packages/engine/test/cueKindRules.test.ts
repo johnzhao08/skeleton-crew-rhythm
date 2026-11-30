@@ -221,3 +221,21 @@ describe("existing behaviour is preserved with a registry", () => {
     expect(c.issues.some((i) => i.code === "duplicate-id")).toBe(true);
   });
 });
+
+describe("odd kind definitions never make compileChart throw", () => {
+  const cue: Cue = { id: "c", kind: "odd", at: { type: "time", time: 1 } };
+  const cases: [string, () => CueKindDef][] = [
+    ["a throwing fields getter", () => ({ get fields(): never { throw new Error("boom"); } }) as unknown as CueKindDef],
+    ["fields that is not an array", () => ({ fields: 5 }) as unknown as CueKindDef],
+    ["an enum field without options", () => ({ fields: [{ key: "k", type: "enum" }] }) as unknown as CueKindDef],
+    ["a throwing defaults getter", () => ({ get defaults(): never { throw new Error("boom"); } }) as unknown as CueKindDef],
+    ["validate throwing an error whose message getter throws", () => ({ validate: () => { throw { get message(): never { throw new Error("x"); } }; } }) as unknown as CueKindDef],
+  ];
+  test.each(cases)("%s gives one invalid-data error and excludes the cue", (_name, def) => {
+    const kinds = new CueKindRegistry().register("odd", def());
+    let result!: ReturnType<typeof compileChart>;
+    expect(() => (result = compileChart(chartWith(cue), { kinds }))).not.toThrow();
+    expect(result.issues.filter((i) => i.code === "invalid-data" && i.cueId === "c").length).toBeGreaterThanOrEqual(1);
+    expect(result.byId.has("c")).toBe(false);
+  });
+});
