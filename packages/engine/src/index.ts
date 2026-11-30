@@ -13,6 +13,7 @@ export { matchEvents, type MatchReport } from "./analysis/evaluate.ts";
 export * from "./chart/types.ts";
 export { ChartError, compileChart, compileChartOrThrow, type CompiledChart } from "./chart/compile.ts";
 export { createChart, describeRecording, matchRecording, parseChart, serializeChart, sha256Hex, type RecordingMatch } from "./chart/serialize.ts";
+export { sha256HexSync } from "./chart/sha256.ts";
 
 // Cues
 export { CuePlayer, CueTimeline, type ActiveCue, type CueEvent, type CueUpdate } from "./cues/timeline.ts";
@@ -22,6 +23,7 @@ export { ClockMapper, SongClock, type AudioClockLike, type ClockMapperOptions } 
 export { scheduleClick, type ClickOptions } from "./audio/click.ts";
 export { LookaheadCursor, SoundScheduler, type ScheduledSound } from "./audio/scheduler.ts";
 export { bufferToMono, decodeAudio, Transport } from "./audio/transport.ts";
+export { encodeWavPcm16, formatTimingAdvice, sniffAudioFormat, type AudioFormat } from "./audio/format.ts";
 
 // Input and judgement
 export {
