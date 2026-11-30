@@ -11,7 +11,7 @@ export { matchEvents, type MatchReport } from "./analysis/evaluate.ts";
 
 // Chart
 export * from "./chart/types.ts";
-export { ChartError, compileChart, compileChartOrThrow, type CompiledChart } from "./chart/compile.ts";
+export { ChartError, compileChart, compileChartOrThrow, targetsFromCues, type CompiledChart } from "./chart/compile.ts";
 export { createChart, describeRecording, matchRecording, parseChart, serializeChart, sha256Hex, type RecordingMatch } from "./chart/serialize.ts";
 
 // Cues
@@ -30,6 +30,7 @@ export {
   judgeRun,
   JudgementSession,
   type Judgement,
+  type JudgementSessionOptions,
   type JudgementUpdate,
   type JudgeWindows,
   type RawInput,
