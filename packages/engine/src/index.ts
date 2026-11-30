@@ -90,3 +90,11 @@ export {
   type TapWarning,
 } from "./calibration/tapTest.ts";
 export { OutputWatcher, type DeviceEventSource, type OutputChange } from "./calibration/outputWatcher.ts";
+
+// Runtime
+export {
+  InterruptionWatcher,
+  type ContextStateSource,
+  type InterruptionKind,
+  type VisibilitySource,
+} from "./runtime/interruptions.ts";
