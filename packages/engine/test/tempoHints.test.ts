@@ -326,3 +326,30 @@ describe("related tempo hints on a multi-segment track", () => {
     expect(Math.abs(hinted.tempo.candidates[0]!.bpm / (global * 0.8) - 1)).toBeLessThanOrEqual(0.06);
   });
 });
+
+describe("related hints: every steady segment's beats agree with its reported tempo", () => {
+  const beats = multiSegmentBeats();
+  const samples = drumTrack(beats, 60);
+  const global = analyzeRecording(samples, SAMPLE_RATE).tempo.candidates[0]!.bpm;
+
+  test.each([0.5, 1 / 3, 2, 3])("factor %s", (factor) => {
+    const hinted = analyzeRecording(samples, SAMPLE_RATE, { tempoHint: global * factor });
+    const times = hinted.beats.map((b) => b.time);
+    const steady = hinted.tempo.segments.filter((s) => s.steady);
+    expect(steady.length).toBeGreaterThan(0);
+    for (const s of steady) {
+      const inside = times.filter((t) => t >= s.start - 1e-6 && t <= s.end + 1e-6);
+      expect(inside.length).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < inside.length; i++) {
+        const mid = (inside[i]! + inside[i - 1]!) / 2;
+        const reported = tempoAt([s], mid)!.bpm;
+        expect(Math.abs(60 / (inside[i]! - inside[i - 1]!) / reported - 1)).toBeLessThan(0.01);
+      }
+      // Endpoint tempos match the first and last intervals of the segment.
+      const first = 60 / (inside[1]! - inside[0]!);
+      const last = 60 / (inside[inside.length - 1]! - inside[inside.length - 2]!);
+      expect(Math.abs(first / s.bpm - 1)).toBeLessThan(0.01);
+      expect(Math.abs(last / (s.bpmEnd ?? s.bpm) - 1)).toBeLessThan(0.01);
+    }
+  });
+});
