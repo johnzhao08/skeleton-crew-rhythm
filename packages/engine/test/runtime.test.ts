@@ -468,3 +468,33 @@ describe("RhythmRuntime: dispose", () => {
     expect([doc.listeners.size, ctx.listeners.size]).toEqual([0, 0]);
   });
 });
+
+describe("RhythmRuntime: start-delay edge cases", () => {
+  test("setChart during the start delay does not schedule a sound before the play position", async () => {
+    const rt = makeRuntime();
+    const log = soundLog();
+    rt.setChart(chartOf([cue("on", 3.2)]), log.soundFor);
+    await rt.play(3);
+    rt.setChart(chartOf([cue("pre", 3 - rt.transport.startDelay / 2), cue("on", 3.2)]), log.soundFor);
+    advance(1, () => rt.frame());
+    expect(log.ids()).toEqual(["on"]);
+  });
+
+  test("the first frame after play at the end reports seeked", async () => {
+    const rt = makeRuntime();
+    rt.setChart(chartOf([cue("a", 5)]), soundLog().soundFor);
+    await rt.play(10);
+    expect(rt.frame().cues.seeked).toBe(true);
+  });
+
+  test("a delayed first frame after play reports the seek alone and fires the crossed cue on the next frame", async () => {
+    const rt = makeRuntime();
+    rt.setChart(chartOf([cue("c", 0.5)]), soundLog().soundFor);
+    await rt.play(0);
+    advance(1);
+    const first = rt.frame();
+    expect(first.cues.seeked).toBe(true);
+    expect(firedIds(first)).toEqual([]);
+    expect(firedIds(rt.frame())).toEqual(["c"]);
+  });
+});
