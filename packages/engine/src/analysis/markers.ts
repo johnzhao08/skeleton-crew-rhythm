@@ -117,10 +117,11 @@ export function mergeMarkers(
     result.push(detectedMarker(p.id, candidates[f]!));
   }
 
-  const next = new Map<string, number>();
+  // BigInt keeps very long numeric ids exact (Number would turn them into 1e+21).
+  const next = new Map<string, bigint>();
   for (const m of previous) {
     const match = /^([a-z]+)-(\d+)$/.exec(m.id);
-    if (match) next.set(match[1]!, Math.max(next.get(match[1]!) ?? 0, Number(match[2])));
+    if (match) next.set(match[1]!, maxBig(next.get(match[1]!) ?? 0n, BigInt(match[2]!)));
   }
   const taken = new Set([...previous.map((m) => m.id), ...result.map((m) => m.id)]);
   const added: string[] = [];
@@ -130,9 +131,9 @@ export function mergeMarkers(
     .sort((a, b) => a.f.time - b.f.time || a.i - b.i);
   for (const { f } of unmatched) {
     const prefix = prefixOf(f.kind);
-    let n = next.get(prefix) ?? 0;
+    let n = next.get(prefix) ?? 0n;
     let id: string;
-    do id = `${prefix}-${String(++n).padStart(4, "0")}`;
+    do id = `${prefix}-${(++n).toString().padStart(4, "0")}`;
     while (taken.has(id));
     next.set(prefix, n);
     taken.add(id);
@@ -148,4 +149,8 @@ function detectedMarker(id: string, from: Marker): Marker {
   const m: Marker = { id, kind: from.kind, time: from.time, strength: from.strength, origin: "detected" };
   if (from.band !== undefined) m.band = from.band;
   return m;
+}
+
+function maxBig(a: bigint, b: bigint): bigint {
+  return a > b ? a : b;
 }
