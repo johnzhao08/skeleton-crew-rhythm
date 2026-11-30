@@ -19,6 +19,7 @@ import {
   matchRecording,
   moveMarker,
   nearestMarker,
+  normalizeChart,
   OutputWatcher,
   parseChart,
   profileLatencyMismatch,
@@ -313,7 +314,12 @@ $<HTMLInputElement>("import").onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (!f) return;
   try {
-    const imported = parseChart(await f.text());
+    const { chart: repaired, changes } = normalizeChart(JSON.parse(await f.text()));
+    const imported = parseChart(JSON.stringify(repaired));
+    if (changes.length) {
+      const first = changes.slice(0, 3).map((c) => `${c.path} ${c.action}: ${c.message}`);
+      log(`Chart import repaired ${changes.length} field(s): ${first.join("; ")}${changes.length > 3 ? "; ..." : ""}`);
+    }
     if (track) {
       const m = matchRecording(imported.recording, track.recording);
       if (!m.ok && !confirm(`${m.reason}. Load the chart anyway?`)) return;

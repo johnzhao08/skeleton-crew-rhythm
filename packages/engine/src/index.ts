@@ -25,6 +25,7 @@ export * from "./chart/types.ts";
 export { ChartError, compileChart, compileChartOrThrow, targetsFromCues, type CompiledChart } from "./chart/compile.ts";
 export { createChart, describeRecording, matchRecording, parseChart, serializeChart, sha256Hex, type RecordingMatch } from "./chart/serialize.ts";
 export { reanchor } from "./chart/edit.ts";
+export { normalizeChart, type ChartChange } from "./chart/normalize.ts";
 export { sha256HexSync } from "./chart/sha256.ts";
 
 // Cues
