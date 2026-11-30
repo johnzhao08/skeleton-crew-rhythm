@@ -1,4 +1,5 @@
 import type { Marker } from "../analysis/markers.ts";
+import type { Target } from "../input/judge.ts";
 import { BeatGrid } from "../tempo/beatGrid.ts";
 import { CHART_FORMAT, CHART_VERSION, type Anchor, type Chart, type CompiledCue, type Cue, type Issue } from "./types.ts";
 
@@ -64,6 +65,7 @@ function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reaso
   }
   if (c.track !== undefined && typeof c.track !== "string") return invalid("has a track that is not a string");
   if (c.judged !== undefined && typeof c.judged !== "boolean") return invalid("has a judged flag that is not a boolean");
+  if (c.lane !== undefined && !isName(c.lane)) return invalid("has a lane that is not a non-empty string");
   if (c.data !== undefined && !isObject(c.data)) return invalid("has data that is not an object");
   const numbers: Array<[string, boolean, unknown]> = [
     ["offsetBeats", c.offsetBeats !== undefined, c.offsetBeats],
@@ -274,6 +276,7 @@ export function compileChart(chart: Chart): CompiledChart {
       judged: c.judged ?? false,
       beat: grid ? grid.beatAt(r.start) : NaN,
       data: c.data ?? {},
+      ...(c.lane === undefined ? {} : { lane: c.lane }),
     });
   }
   cues.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -294,6 +297,11 @@ export function compileChart(chart: Chart): CompiledChart {
     issues,
     ok: !issues.some((i) => i.severity === "error"),
   };
+}
+
+/** One judgement target per judged cue, at the cue start and in the cue's lane, in the given order. */
+export function targetsFromCues(cues: readonly CompiledCue[]): Target[] {
+  return cues.filter((c) => c.judged).map((c) => (c.lane === undefined ? { id: c.id, time: c.start } : { id: c.id, time: c.start, lane: c.lane }));
 }
 
 export function compileChartOrThrow(chart: Chart): CompiledChart {
