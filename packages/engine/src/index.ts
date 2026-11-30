@@ -1,5 +1,6 @@
 // Tempo
 export { BeatGrid } from "./tempo/beatGrid.ts";
+export { BarMap } from "./tempo/barMap.ts";
 
 // Analysis
 export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisResult } from "./analysis/analyze.ts";
@@ -22,7 +23,8 @@ export { matchEvents, type MatchReport } from "./analysis/evaluate.ts";
 
 // Chart
 export * from "./chart/types.ts";
-export { ChartError, compileChart, compileChartOrThrow, targetsFromCues, type CompiledChart } from "./chart/compile.ts";
+export { ChartError, compileChart, compileChartOrThrow, targetsFromCues, type CompiledChart, type CompileOptions } from "./chart/compile.ts";
+export { CueKindRegistry, type CueField, type CueFieldType, type CueKindDef } from "./chart/kinds.ts";
 export { createChart, describeRecording, matchRecording, parseChart, serializeChart, sha256Hex, type RecordingMatch } from "./chart/serialize.ts";
 export { reanchor } from "./chart/edit.ts";
 export { normalizeChart, type ChartChange } from "./chart/normalize.ts";
@@ -44,11 +46,14 @@ export {
   DEFAULT_WINDOWS,
   judgeRun,
   JudgementSession,
+  type JudgeInput,
   type Judgement,
   type JudgementSessionOptions,
   type JudgementUpdate,
   type JudgeWindows,
   type RawInput,
+  type ReleaseJudgement,
+  type ReleaseVerdict,
   type Target,
   type Verdict,
 } from "./input/judge.ts";
