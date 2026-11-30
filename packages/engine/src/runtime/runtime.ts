@@ -65,6 +65,13 @@ export class RhythmRuntime {
   private soundsActive = false;
   /** Song position the transport last started playing from. */
   private playedFrom = 0;
+  /**
+   * Visual start of the last play or seek. During the start delay the heard (and visual) time is
+   * still before it; cue updates are held at this floor so pre-roll cues never fire.
+   */
+  private cueFloor: number | null = null;
+  /** The first frame after a play or seek reports seeked, so apps rebuild their visual state. */
+  private reportSeek = false;
   private readonly watcher: InterruptionWatcher | null;
   private readonly pauseOnInterrupt: boolean;
   private readonly listeners = new Map<RuntimeEvent, Set<RuntimeListener>>();
@@ -149,13 +156,16 @@ export class RhythmRuntime {
       // Resync from the requested start, not the scheduled position, which sits one start delay earlier.
       this.sounds.resync(this.playedFrom);
       this.startSounds();
-      this.player?.seek(visualSongTime(this.playedFrom, this.cal));
+      this.cueFloor = visualSongTime(this.playedFrom, this.cal);
+      this.player?.seek(this.cueFloor);
+      this.reportSeek = true;
     } else {
       this.player?.seek(visualSongTime(this.transport.position(), this.cal));
     }
   }
 
   pause(): void {
+    this.cueFloor = null;
     this.transport.pause();
     this.stopSounds();
   }
@@ -164,7 +174,10 @@ export class RhythmRuntime {
     await this.transport.seek(t);
     this.sounds.resync(t);
     if (this.transport.isPlaying) this.startSounds();
-    this.player?.seek(visualSongTime(t, this.cal));
+    const visual = visualSongTime(t, this.cal);
+    this.cueFloor = this.transport.isPlaying ? visual : null;
+    this.player?.seek(visual);
+    this.reportSeek = true;
   }
 
   /** Start a scored run with the current calibration locked. Targets default to the chart's judged cues. */
@@ -198,7 +211,16 @@ export class RhythmRuntime {
     this.clock.mapper.sample();
     const heard = this.transport.position();
     const visual = visualSongTime(heard, this.cal);
-    const cues = this.player ? this.player.update(visual) : { fired: [], active: [], seeked: false };
+    let cueTime = visual;
+    if (this.cueFloor !== null) {
+      if (visual < this.cueFloor) cueTime = this.cueFloor;
+      else this.cueFloor = null;
+    }
+    let cues = this.player ? this.player.update(cueTime) : { fired: [], active: [], seeked: false };
+    if (this.reportSeek) {
+      cues = { ...cues, seeked: true };
+      this.reportSeek = false;
+    }
     const judgement = this.session ? this.session.advance(heard) : null;
     return { heard, visual, playing: this.transport.isPlaying, cues, judgement };
   }
