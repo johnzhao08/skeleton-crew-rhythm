@@ -345,11 +345,15 @@ describe("related hints: every steady segment's beats agree with its reported te
         const reported = tempoAt([s], mid)!.bpm;
         expect(Math.abs(60 / (inside[i]! - inside[i - 1]!) / reported - 1)).toBeLessThan(0.01);
       }
-      // Endpoint tempos match the first and last intervals of the segment.
+      // Endpoint tempos match the first and last intervals of the segment. bpm is the tempo AT the
+      // first beat while an interval measures the tempo half an interval later, so on a changing
+      // tempo allow the change over that half interval on top of 1%.
       const first = 60 / (inside[1]! - inside[0]!);
       const last = 60 / (inside[inside.length - 1]! - inside[inside.length - 2]!);
-      expect(Math.abs(first / s.bpm - 1)).toBeLessThan(0.01);
-      expect(Math.abs(last / (s.bpmEnd ?? s.bpm) - 1)).toBeLessThan(0.01);
+      const span = s.end - s.start;
+      const drift = (gap: number) => (s.bpmEnd === undefined ? 0 : (Math.abs(s.bpmEnd - s.bpm) / s.bpm) * (gap / span));
+      expect(Math.abs(first / s.bpm - 1)).toBeLessThan(0.01 + drift(inside[1]! - inside[0]!));
+      expect(Math.abs(last / (s.bpmEnd ?? s.bpm) - 1)).toBeLessThan(0.01 + drift(inside[inside.length - 1]! - inside[inside.length - 2]!));
     }
   });
 });
