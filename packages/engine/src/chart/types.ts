@@ -51,6 +51,8 @@ export interface Cue {
   judged?: boolean;
   /** App-defined input lane a judged cue must be hit from, e.g. "parry". Non-empty when present. */
   lane?: string;
+  /** A hold: pressed at the start and released at the end. Needs `judged: true` and a `length`. */
+  hold?: boolean;
   /** App-defined parameters. */
   data?: Record<string, unknown>;
 }
@@ -79,6 +81,8 @@ export interface CompiledCue {
   data: Record<string, unknown>;
   /** The cue's input lane; absent when the cue has none. */
   lane?: string;
+  /** True for a hold cue; absent otherwise. */
+  hold?: boolean;
 }
 
 export interface Issue {
