@@ -20,6 +20,7 @@ import {
   mergeMarkers,
   moveMarker,
   nearestMarker,
+  normalizeChart,
   OutputWatcher,
   parseChart,
   profileLatencyMismatch,
@@ -222,7 +223,7 @@ function onChartChanged(): void {
 
 function anchorText(c: Cue): string {
   const a = c.at;
-  const base = a.type === "time" ? `t=${a.time.toFixed(3)}` : a.type === "cue" ? `cue:${a.cueId}${a.edge === "end" ? ".end" : ""}` : `${a.type}:${a.markerId}`;
+  const base = a.type === "time" ? `t=${a.time.toFixed(3)}` : a.type === "cue" ? `cue:${a.cueId}${a.edge === "end" ? ".end" : ""}` : a.type === "bar" ? `bar ${a.bar}.${a.beat ?? 1}` : `${a.type}:${a.markerId}`;
   return base + (c.offsetBeats ? ` ${c.offsetBeats > 0 ? "+" : ""}${c.offsetBeats} beats` : "");
 }
 
@@ -354,7 +355,12 @@ $<HTMLInputElement>("import").onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (!f) return;
   try {
-    const imported = parseChart(await f.text());
+    const { chart: repaired, changes } = normalizeChart(JSON.parse(await f.text()));
+    const imported = parseChart(JSON.stringify(repaired));
+    if (changes.length) {
+      const first = changes.slice(0, 3).map((c) => `${c.path} ${c.action}: ${c.message}`);
+      log(`Chart import repaired ${changes.length} field(s): ${first.join("; ")}${changes.length > 3 ? "; ..." : ""}`);
+    }
     if (track) {
       const m = matchRecording(imported.recording, track.recording);
       if (!m.ok && !confirm(`${m.reason}. Load the chart anyway?`)) return;
