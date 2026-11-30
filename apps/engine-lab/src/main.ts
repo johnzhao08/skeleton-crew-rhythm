@@ -185,11 +185,17 @@ function enterLoading(): void {
   $("analysis-info").textContent = "";
 }
 
-async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): Promise<void> {
+/** Start a load: claim the newest token and enter the loading state before anything is awaited. */
+function beginLoad(): number {
   const token = ++loadToken;
+  enterLoading();
+  return token;
+}
+
+async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack, token = beginLoad()): Promise<void> {
   // Every await below may let a newer load start; only the current load may touch app state or the page.
   const current = () => token === loadToken;
-  enterLoading();
+  if (!current()) return;
   $("track-info").textContent = `Decoding ${name}…`;
   try {
     const buffer = await decodeAudio(ctx, bytes);
@@ -258,7 +264,12 @@ $("load-demo").onclick = async () => {
 
 $<HTMLInputElement>("file").onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
-  if (f) await loadBytes(f.name, await f.arrayBuffer());
+  if (!f) return;
+  // Claim the load before reading the file, so a slower earlier read cannot win.
+  const token = beginLoad();
+  $("track-info").textContent = `Reading ${f.name}…`;
+  const bytes = await f.arrayBuffer();
+  if (token === loadToken) await loadBytes(f.name, bytes, undefined, token);
 };
 
 $("download-wav").onclick = () => {
