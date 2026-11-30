@@ -21,7 +21,10 @@ export interface BeatTrackOptions {
   phaseRadius?: number;
   /** Recording length in seconds; beats are kept inside [0, duration). Defaults to the frame count times the hop. */
   duration?: number;
-  /** Minimum periodicity (global comb ACF over lag-0 ACF) for any beats to be reported. */
+  /**
+   * Minimum periodicity (global comb ACF over lag-0 ACF) for any beats to be reported.
+   * A track also passes when the median over analysis windows reaches twice this.
+   */
   minSalience?: number;
   /** Low-band ACF at half the global lag over ACF at the global lag above which the double tempo is used. */
   doubleTempoRatio?: number;
@@ -38,7 +41,12 @@ export interface TempoSegment {
   /** Last beat time in the segment, seconds. */
   end: number;
   bpm: number;
-  /** True when the beats are evenly spaced on a fitted constant tempo. */
+  /**
+   * Tempo at the last beat, present only when the tempo changes linearly across the
+   * segment (beat time quadratic in beat index); `bpm` is then the tempo at the first beat.
+   */
+  bpmEnd?: number;
+  /** True when the beats lie on a fitted grid of constant or linearly changing tempo. */
   steady: boolean;
 }
 
@@ -64,8 +72,9 @@ export interface BeatTrackResult {
  * autocorrelation of the onset envelope over the whole track; windowed tempo
  * around it is smoothed by Viterbi decoding and split into segments of
  * constant tempo. Beats are placed by dynamic programming (Ellis 2007) against
- * the segment period, then each steady segment is replaced by an evenly
- * spaced grid fitted to those beats and aligned to the onsets.
+ * the segment period. Each segment's beats are fitted with a constant or linearly
+ * changing tempo, split where one fit cannot explain them, and steady parts are
+ * replaced by the fitted grid aligned to the onsets.
  */
 export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): BeatTrackResult {
   const fr = sf.frameRate;
@@ -113,7 +122,15 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   let acf0 = 0;
   for (const v of sm) acf0 += (v - smMean) ** 2;
   acf0 /= n;
-  if (!(acf0 > 0) || comb(globalAcf, globalLag) / acf0 < minSalience) return none;
+  if (!(acf0 > 0)) return none;
+  // A tempo that changes across the track smears the whole-track ACF (a 100 to 130 BPM
+  // accelerando measures 0.10, white noise 0.05 to 0.09), so a clear periodicity in most
+  // analysis windows also passes. Noise windows measure about 0.11 there, a steady beat 0.6 or more.
+  if (
+    comb(globalAcf, globalLag) / acf0 < minSalience &&
+    windowedSalience(sm, winFrames, hopFrames, lagMin, lagMax) < 2 * minSalience
+  )
+    return none;
   // Double tempo: when the kick lands on every beat, the low band repeats at half
   // the global lag about as strongly as at the global lag. Heuristic tuned on
   // synthetic tracks with a kick on every beat; skipped without low-band periodicity.
@@ -286,41 +303,127 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   });
   for (let i = 1; i < segOf.length; i++) if (segOf[i]! < segOf[i - 1]!) segOf[i] = segOf[i - 1]!;
 
-  // 7. Fit a constant tempo per segment; steady segments become an evenly spaced grid.
+  // 7. Fit each segment's beats. A segment whose beats fit no single grid is split
+  // where two fits explain it best; steady parts become a grid of constant or
+  // linearly changing tempo, aligned to the onsets.
   const onsets = [...(options.onsets ?? [])].sort((a, b) => a - b);
   const phaseRadius = options.phaseRadius ?? 0.03;
-  const out: { time: number; seg: number }[] = [];
-  const segSteady: boolean[] = [];
-  const segBpm: number[] = [];
+  const strengthAt = (t: number) => localMax(env, Math.min(n - 1, Math.max(0, Math.round(t * fr))), 3);
+  const pieces: Piece[] = [];
   for (let si = 0; si < segs.length; si++) {
     const P = toSec(segs[si]!.P);
-    const bt = dp.filter((_, i) => segOf[i] === si);
-    const fit = bt.length >= 4 ? fitGrid(bt, P) : null;
-    if (!fit || fit.rms > 0.025) {
-      for (const time of bt) out.push({ time, seg: si });
-      segSteady.push(false);
-      const ibis = bt.slice(1).map((t, i) => t - bt[i]!);
-      segBpm.push(60 / (ibis.length ? median(ibis) : P));
-      continue;
+    let bt = dp.filter((_, i) => segOf[i] === si);
+    let idx = beatIndices(bt, P);
+    let parts: Part[] = bt.length >= 4 ? splitFit(bt, idx, 0, bt.length, P) : [{ from: 0, to: bt.length, fit: null }];
+    if (parts.length > 1) {
+      // A tempo change too short for the window stage leaves DP beats between the onsets.
+      // Re-place each run of weak beats between strong ones, then fit again.
+      const repaired = refillWeakRuns(bt, (t) => strengthAt(t) < 0.3 * meanStrength, P / 1.5, P * 1.5, strengthAt);
+      if (repaired) {
+        bt = repaired;
+        idx = beatIndices(bt, P);
+        parts = splitFit(bt, idx, 0, bt.length, P);
+      }
+      // A part that still fits poorly holds beats on the wrong period or phase. Re-place
+      // beats across it, between strong beats outside it, by DP over the envelope where each
+      // interval is near the segment period or a candidate period: the part's median IBI or
+      // fillGap's spacing. Keep the candidate with the most onset support if the fit improves.
+      const tried = new Set<number>();
+      for (let bad = findPoorPart(parts, tried, bt); bad; bad = findPoorPart(parts, tried, bt)) {
+        tried.add(bt[bad.from]!);
+        const isStrong = (t: number) => strengthAt(t) >= 0.3 * meanStrength;
+        let a = Math.max(0, bad.from - 3);
+        while (a > 0 && !isStrong(bt[a]!)) a--;
+        let b = Math.min(bt.length - 1, bad.to + 2);
+        while (b < bt.length - 1 && !isStrong(bt[b]!)) b++;
+        if (b - a < 2) continue;
+        const times = bt.slice(bad.from, bad.to);
+        const ibis = times.slice(1).map((t, i) => t - times[i]!);
+        const fill = fillGap(times[0]!, times[times.length - 1]!, P / 1.5, P * 1.5, strengthAt);
+        const periods = [ibis.length ? median(ibis) : P];
+        if (fill) periods.push(fill[0]! - times[0]!);
+        const support = (ts: readonly number[]) => ts.reduce((s, t) => s + strengthAt(t), 0) / Math.max(1, ts.length);
+        let best: { bt: number[]; support: number } | null = null;
+        for (const p of periods) {
+          if (!(p >= P / 1.5 && p <= P * 1.5)) continue;
+          const inner = placeBeats(env, bt[a]! * fr, bt[b]! * fr, [segs[si]!.P, p * fr], tightness).map(toSec);
+          if (!inner.length) continue;
+          const s = support(inner);
+          if (!best || s > best.support) best = { bt: [...bt.slice(0, a + 1), ...inner, ...bt.slice(b)], support: s };
+        }
+        if (!best || best.support < support(bt.slice(a + 1, b))) continue;
+        const nextIdx = beatIndices(best.bt, P);
+        const nextParts = splitFit(best.bt, nextIdx, 0, best.bt.length, P);
+        if (squaredResidual(nextParts) >= squaredResidual(parts)) continue;
+        bt = best.bt;
+        idx = nextIdx;
+        parts = nextParts;
+      }
     }
-    const grid: number[] = [];
-    for (let k = 0; k <= fit.lastIndex; k++) grid.push(fit.intercept + fit.slope * k);
-    // Phase: median offset to the nearest onset within the radius, if there are enough of them.
-    const offsets: number[] = [];
-    let j = 0;
-    for (const g of phaseRadius > 0 ? grid : []) {
-      while (j < onsets.length && onsets[j]! < g) j++;
-      let best = Infinity;
-      for (const o of [onsets[j - 1], onsets[j]]) if (o !== undefined && Math.abs(o - g) < Math.abs(best)) best = o - g;
-      if (Math.abs(best) <= phaseRadius) offsets.push(best);
+    // A fit can be tight and still miss a short tempo change: the beats of the change are
+    // outliers to it, or lie on its grid away from any onset. Re-place each such run, when
+    // the grid there lacks onsets too, by the candidate best supported by onsets, if that
+    // candidate is at another tempo, and keep it as its own part.
+    const hasOnset = (t: number) => nearestDistance(onsets, t) <= ONSET_RADIUS;
+    const breaks = new Set<number>();
+    const triedRuns = new Set<number>();
+    for (let run = findUnsupportedRun(parts, bt, idx, hasOnset, triedRuns); run; run = findUnsupportedRun(parts, bt, idx, hasOnset, triedRuns)) {
+      triedRuns.add(bt[run.from]!);
+      const a = run.from - 1;
+      const b = run.to;
+      if (a < 0 || b >= bt.length) continue;
+      const fill = fillGap(bt[a]!, bt[b]!, P / 1.5, P * 1.5, strengthAt);
+      const candidates = [bt.slice(run.from, run.to)];
+      if (fill) {
+        candidates.push(fill);
+        candidates.push(placeBeats(env, bt[a]! * fr, bt[b]! * fr, [segs[si]!.P, (fill[0]! - bt[a]!) * fr], tightness).map(toSec));
+      }
+      let best: { times: number[]; supported: number } | null = null;
+      for (const times of candidates) {
+        if (times.length < MIN_SHORT_RUN - 1) continue;
+        // The change must itself be a steady tempo: the run with its anchors fits one grid.
+        const span = [bt[a]!, ...times, bt[b]!];
+        const spacing = median(span.slice(1).map((t, i) => t - span[i]!));
+        const fit = chooseFit(span, beatIndices(span, spacing), 0, span.length, spacing);
+        if (!fit || fit.rms > MAX_RUN_RMS || Math.abs(Math.log(spacing / run.period)) < 0.05) continue;
+        const supported = times.filter(hasOnset).length / times.length;
+        if (!best || supported > best.supported) best = { times, supported };
+      }
+      if (!best || best.supported < 0.75) continue;
+      bt = [...bt.slice(0, run.from), ...best.times, ...bt.slice(run.to)];
+      // The beats on either side of the run start and end the change, so the new part holds them.
+      breaks.add(bt[a]!);
+      const after = bt[a + best.times.length + 2];
+      if (after !== undefined) breaks.add(after);
+      idx = beatIndices(bt, P);
+      parts = splitAtBreaks(bt, idx, breaks, P);
     }
-    // Short segments need fewer matches: half their beats, at least 3, at most 8.
-    const minMatches = Math.min(8, Math.max(3, Math.ceil(0.5 * grid.length)));
-    const shift = offsets.length >= minMatches ? median(offsets) : 0;
-    for (const g of grid) out.push({ time: g + shift, seg: si });
-    segSteady.push(true);
-    segBpm.push(60 / fit.slope);
+    for (const part of parts) {
+      const fit = part.fit;
+      if (!fit || fit.rms > 0.025) {
+        const times = bt.slice(part.from, part.to);
+        const ibis = times.slice(1).map((t, i) => t - times[i]!);
+        pieces.push({ seg: si, times, bpm: 60 / (ibis.length ? median(ibis) : P), steady: false });
+        continue;
+      }
+      const first = idx[part.from]!;
+      const last = idx[part.to - 1]!;
+      const grid: number[] = [];
+      for (let k = first; k <= last; k++) grid.push(evalFit(fit, k));
+      const shift = phaseShift(grid, onsets, phaseRadius);
+      const times = grid.map((g) => g + shift);
+      const tempoAt = (k: number) => 60 / (fit.c1 + 2 * fit.c2 * (k - fit.k0));
+      pieces.push({
+        seg: si,
+        times,
+        bpm: tempoAt(first),
+        ...(fit.c2 !== 0 ? { bpmEnd: tempoAt(last) } : {}),
+        steady: true,
+        tempoAt: (t) => tempoAt(first + nearestIndex(times, t)),
+      });
+    }
   }
+  const out = pieces.flatMap((p, pi) => p.times.map((time) => ({ time, seg: pi })));
 
   // 8. Drop beats outside the recording or too close to the previous one.
   const minGap = 0.25 * (60 / maxBpm);
@@ -332,7 +435,7 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     if (!kept.length || time > kept[kept.length - 1]!.time + minGap) kept.push({ time, seg: b.seg });
   }
 
-  const strengths = kept.map((b) => localMax(env, Math.min(n - 1, Math.max(0, Math.round(b.time * fr))), 3));
+  const strengths = kept.map((b) => strengthAt(b.time));
   let maxStrength = 1e-9;
   for (const v of strengths) if (v > maxStrength) maxStrength = v;
   const beats: Marker[] = kept.map((b, i) => ({
@@ -343,14 +446,34 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
     origin: "detected",
   }));
 
-  // 9. Segment summaries; steady segments flatten their part of the tempo curve.
+  // 9. Segment summaries; steady segments set their part of the tempo curve from their fit.
   const bpm = windowLags.map((lag) => (60 * fr) / lag);
   const segments: TempoSegment[] = [];
+  const reported: { seg: number; start: number; end: number; tempoAt?: (t: number) => number }[] = [];
+  pieces.forEach((p, pi) => {
+    const times = beats.filter((_, i) => kept[i]!.seg === pi).map((b) => b.time);
+    if (!times.length) return;
+    const start = times[0]!;
+    const end = times[times.length - 1]!;
+    segments.push({ start, end, bpm: p.bpm, ...(p.bpmEnd !== undefined ? { bpmEnd: p.bpmEnd } : {}), steady: p.steady });
+    reported.push({ seg: p.seg, start, end, tempoAt: p.tempoAt });
+  });
   for (let si = 0; si < segs.length; si++) {
-    const times = beats.filter((_, i) => kept[i]!.seg === si).map((b) => b.time);
-    if (!times.length) continue;
-    segments.push({ start: times[0]!, end: times[times.length - 1]!, bpm: segBpm[si]!, steady: segSteady[si]! });
-    if (segSteady[si]) for (let w = segs[si]!.from; w < segs[si]!.to; w++) bpm[w] = segBpm[si]!;
+    const own = reported.filter((r) => r.seg === si);
+    for (let w = segs[si]!.from; w < segs[si]!.to; w++) {
+      // The window takes the tempo of the nearest reported part of its segment, if that part is steady.
+      const t = toSec(centres[w]!);
+      let near: (typeof own)[number] | undefined;
+      let dist = Infinity;
+      for (const r of own) {
+        const d = Math.max(r.start - t, t - r.end, 0);
+        if (d < dist) {
+          dist = d;
+          near = r;
+        }
+      }
+      if (near?.tempoAt) bpm[w] = near.tempoAt(t);
+    }
   }
 
   return {
@@ -359,56 +482,382 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
   };
 }
 
-/**
- * Least-squares fit of time = intercept + slope * index, where indices count
- * periods from the first beat. Outliers beyond 0.2 periods are dropped over
- * three iterations; rms is over the remaining inliers.
- */
-function fitGrid(bt: readonly number[], P: number) {
-  const idx = [0];
+/** Beats of one part of the output, with the tempo summary reported for them. */
+interface Piece {
+  /** Index of the window segment the beats came from. */
+  seg: number;
+  times: number[];
+  bpm: number;
+  bpmEnd?: number;
+  steady: boolean;
+  /** Tempo of a steady piece at a time, BPM. */
+  tempoAt?: (t: number) => number;
+}
+
+/** time = c0 + c1 (k - k0) + c2 (k - k0)^2 for beat index k; c2 is 0 for a constant tempo. */
+interface TempoFit {
+  k0: number;
+  c0: number;
+  c1: number;
+  c2: number;
+  /** RMS residual over inliers, seconds. */
+  rms: number;
+}
+
+/** DP beats [from, to) of a segment and the fit chosen for them. */
+interface Part {
+  from: number;
+  to: number;
+  fit: TempoFit | null;
+}
+
+/** Beat indices counting periods from the first beat, so a skipped beat leaves a gap. */
+function beatIndices(bt: readonly number[], P: number): number[] {
+  const idx: number[] = bt.length ? [0] : [];
   for (let i = 1; i < bt.length; i++) idx.push(idx[i - 1]! + Math.max(1, Math.round((bt[i]! - bt[i - 1]!) / P)));
-  let inlier = bt.map(() => true);
-  let slope = P;
-  let intercept = bt[0]!;
-  let rms = 0;
+  return idx;
+}
+
+function evalFit(fit: TempoFit, k: number): number {
+  const x = k - fit.k0;
+  return fit.c0 + fit.c1 * x + fit.c2 * x * x;
+}
+
+/**
+ * Least-squares fit of beat time as a polynomial of degree 1 (constant tempo) or
+ * 2 (linearly changing tempo) in beat index over beats [from, to). Outliers beyond
+ * 0.2 periods are dropped over three iterations; rms is over the remaining inliers.
+ */
+function fitPoly(bt: readonly number[], idx: readonly number[], from: number, to: number, degree: 1 | 2, P: number): TempoFit | null {
+  const limit = 0.2 * P;
+  const d = degree + 1;
+  let inlier = new Array<boolean>(to - from).fill(true);
+  let fit: TempoFit | null = null;
   for (let it = 0; it < 3; it++) {
     let count = 0;
-    let mx = 0;
-    let my = 0;
-    bt.forEach((t, i) => {
-      if (inlier[i]) {
+    let k0 = 0;
+    for (let i = from; i < to; i++) {
+      if (inlier[i - from]) {
         count++;
-        mx += idx[i]!;
-        my += t;
+        k0 += idx[i]!;
       }
-    });
-    if (count < 2) return null;
-    mx /= count;
-    my /= count;
-    let sxy = 0;
-    let sxx = 0;
-    bt.forEach((t, i) => {
-      if (inlier[i]) {
-        sxy += (idx[i]! - mx) * (t - my);
-        sxx += (idx[i]! - mx) ** 2;
+    }
+    if (count < d) return null;
+    k0 /= count;
+    // Normal equations: A[r][c] = sum x^(r+c), with sum x^r t in the augmented column d.
+    const A = Array.from({ length: d }, () => new Array<number>(d + 1).fill(0));
+    for (let i = from; i < to; i++) {
+      if (!inlier[i - from]) continue;
+      const x = idx[i]! - k0;
+      const pw = [1, x, x * x];
+      for (let r = 0; r < d; r++) {
+        for (let c = 0; c < d; c++) A[r]![c]! += pw[r]! * pw[c]!;
+        A[r]![d]! += pw[r]! * bt[i]!;
       }
-    });
-    if (sxx === 0) return null;
-    slope = sxy / sxx;
-    intercept = my - slope * mx;
-    const res = bt.map((t, i) => t - (intercept + slope * idx[i]!));
-    inlier = res.map((r) => Math.abs(r) < 0.2 * P);
+    }
+    const c = solve(A);
+    if (!c) return null;
+    fit = { k0, c0: c[0]!, c1: c[1]!, c2: degree === 2 ? c[2]! : 0, rms: 0 };
     let q = 0;
-    let c = 0;
-    res.forEach((r, i) => {
-      if (inlier[i]) {
-        q += r * r;
-        c++;
-      }
+    let inliers = 0;
+    inlier = inlier.map((_, j) => {
+      const r = bt[from + j]! - evalFit(fit!, idx[from + j]!);
+      if (Math.abs(r) >= limit) return false;
+      q += r * r;
+      inliers++;
+      return true;
     });
-    rms = c ? Math.sqrt(q / c) : Infinity;
+    fit.rms = inliers ? Math.sqrt(q / inliers) : Infinity;
   }
-  return { slope, intercept, rms, lastIndex: idx[idx.length - 1]! };
+  return fit;
+}
+
+/** Gaussian elimination with partial pivoting on an augmented d x (d + 1) matrix; null when singular. */
+function solve(A: number[][]): number[] | null {
+  const d = A.length;
+  for (let i = 0; i < d; i++) {
+    let p = i;
+    for (let r = i + 1; r < d; r++) if (Math.abs(A[r]![i]!) > Math.abs(A[p]![i]!)) p = r;
+    if (!(Math.abs(A[p]![i]!) > 1e-12)) return null;
+    [A[i], A[p]] = [A[p]!, A[i]!];
+    for (let r = i + 1; r < d; r++) {
+      const f = A[r]![i]! / A[i]![i]!;
+      for (let c = i; c <= d; c++) A[r]![c]! -= f * A[i]![c]!;
+    }
+  }
+  const x = new Array<number>(d).fill(0);
+  for (let i = d - 1; i >= 0; i--) {
+    let v = A[i]![d]!;
+    for (let c = i + 1; c < d; c++) v -= A[i]![c]! * x[c]!;
+    x[i] = v / A[i]![i]!;
+  }
+  return x;
+}
+
+/**
+ * Constant-tempo fit, or the linear tempo change when it lowers the inlier RMS by at
+ * least 25% and moves some beat more than 5 ms from the constant-tempo grid.
+ */
+function chooseFit(bt: readonly number[], idx: readonly number[], from: number, to: number, P: number): TempoFit | null {
+  const line = fitPoly(bt, idx, from, to, 1, P);
+  if (!line || to - from < 6) return line;
+  const quad = fitPoly(bt, idx, from, to, 2, P);
+  if (!quad || quad.rms > 0.75 * line.rms) return line;
+  let deviation = 0;
+  for (let k = idx[from]!; k <= idx[to - 1]!; k++) deviation = Math.max(deviation, Math.abs(evalFit(quad, k) - evalFit(line, k)));
+  return deviation > 0.005 ? quad : line;
+}
+
+/** Parts of at least this many beats may come from a split. */
+const MIN_SPLIT_BEATS = 8;
+
+/**
+ * Fit beats [from, to); when the inlier RMS residual is over 3 ms and splitting in two
+ * lowers it by at least 40%, split at the best beat and fit both parts recursively.
+ * Outliers do not count: a real track whose DP beats lose phase for a while keeps one grid.
+ */
+function splitFit(bt: readonly number[], idx: readonly number[], from: number, to: number, P: number): Part[] {
+  const fit = chooseFit(bt, idx, from, to, P);
+  if (!fit || fit.rms <= 0.003 || to - from < 2 * MIN_SPLIT_BEATS) return [{ from, to, fit }];
+  let best = Infinity;
+  let at = -1;
+  for (let k = from + MIN_SPLIT_BEATS; k <= to - MIN_SPLIT_BEATS; k++) {
+    const left = chooseFit(bt, idx, from, k, P);
+    const right = chooseFit(bt, idx, k, to, P);
+    if (!left || !right) continue;
+    const ms = (left.rms ** 2 * (k - from) + right.rms ** 2 * (to - k)) / (to - from);
+    if (ms < best) {
+      best = ms;
+      at = k;
+    }
+  }
+  if (at < 0 || best > 0.6 ** 2 * fit.rms ** 2) return [{ from, to, fit }];
+  return [...splitFit(bt, idx, from, at, P), ...splitFit(bt, idx, at, to, P)];
+}
+
+/** Median offset from grid points to their nearest onset within the radius, or 0 without enough matches. */
+function phaseShift(grid: readonly number[], onsets: readonly number[], radius: number): number {
+  const offsets: number[] = [];
+  let j = 0;
+  for (const g of radius > 0 ? grid : []) {
+    while (j < onsets.length && onsets[j]! < g) j++;
+    let best = Infinity;
+    for (const o of [onsets[j - 1], onsets[j]]) if (o !== undefined && Math.abs(o - g) < Math.abs(best)) best = o - g;
+    if (Math.abs(best) <= radius) offsets.push(best);
+  }
+  // Short segments need fewer matches: half their beats, at least 3, at most 8.
+  const minMatches = Math.min(8, Math.max(3, Math.ceil(0.5 * grid.length)));
+  return offsets.length >= minMatches ? median(offsets) : 0;
+}
+
+/**
+ * Evenly spaced beats strictly between a and b, with the spacing in [minPeriod, maxPeriod]
+ * whose beats have the highest mean envelope strength; null when no spacing fits.
+ */
+function fillGap(a: number, b: number, minPeriod: number, maxPeriod: number, strengthAt: (t: number) => number): number[] | null {
+  const gap = b - a;
+  let best = -Infinity;
+  let count = 0;
+  for (let m = Math.max(2, Math.ceil(gap / maxPeriod)); gap / m >= minPeriod; m++) {
+    let s = 0;
+    for (let j = 1; j < m; j++) s += strengthAt(a + (j * gap) / m);
+    s /= m - 1;
+    if (s > best) {
+      best = s;
+      count = m;
+    }
+  }
+  if (!count) return null;
+  return Array.from({ length: count - 1 }, (_, j) => a + ((j + 1) * gap) / count);
+}
+
+/**
+ * Replace each run of weak beats that has a strong beat on both sides with fillGap's
+ * beats between those two. Returns null when nothing changed.
+ */
+function refillWeakRuns(
+  bt: readonly number[],
+  isWeak: (t: number) => boolean,
+  minPeriod: number,
+  maxPeriod: number,
+  strengthAt: (t: number) => number,
+): number[] | null {
+  const out: number[] = [];
+  let changed = false;
+  for (let i = 0; i < bt.length; ) {
+    if (!isWeak(bt[i]!) || i === 0) {
+      out.push(bt[i++]!);
+      continue;
+    }
+    let j = i;
+    while (j < bt.length && isWeak(bt[j]!)) j++;
+    const filled = j < bt.length ? fillGap(bt[i - 1]!, bt[j]!, minPeriod, maxPeriod, strengthAt) : null;
+    if (filled) {
+      out.push(...filled);
+      changed = true;
+    } else out.push(...bt.slice(i, j));
+    i = j;
+  }
+  return changed ? out : null;
+}
+
+/** First part whose fit is missing or over 3 ms RMS and whose first beat has not been tried. */
+function findPoorPart(parts: readonly Part[], tried: ReadonlySet<number>, bt: readonly number[]): Part | undefined {
+  return parts.find((p) => (!p.fit || p.fit.rms > 0.003) && p.to - p.from >= 2 && !tried.has(bt[p.from]!));
+}
+
+/** A beat counts as supported when an onset lies within this many seconds. */
+const ONSET_RADIUS = 0.03;
+
+/** Runs of at least this many beats off a fitted grid may become their own part. */
+const MIN_SHORT_RUN = 4;
+
+/** Largest RMS residual, seconds, of a re-placed run and its anchors on one grid. */
+const MAX_RUN_RMS = 0.005;
+
+/** Distance from t to the nearest value in a sorted array; Infinity when it is empty. */
+function nearestDistance(sorted: readonly number[], t: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid]! < t) lo = mid + 1;
+    else hi = mid;
+  }
+  let d = Infinity;
+  if (lo < sorted.length) d = sorted[lo]! - t;
+  if (lo > 0) d = Math.min(d, t - sorted[lo - 1]!);
+  return d;
+}
+
+/**
+ * First untried run of at least MIN_SHORT_RUN consecutive beats, possibly across parts, that
+ * are each more than ONSET_RADIUS off their part's grid or without an onset, where fewer than
+ * half of the grid points across the run have an onset. `period` is the median period of the
+ * fits across the run, seconds. Runs that touch a part without a fit are skipped.
+ */
+function findUnsupportedRun(
+  parts: readonly Part[],
+  bt: readonly number[],
+  idx: readonly number[],
+  hasOnset: (t: number) => boolean,
+  tried: ReadonlySet<number>,
+): { from: number; to: number; period: number } | undefined {
+  const fitOf = new Array<TempoFit | null>(bt.length).fill(null);
+  for (const p of parts) for (let i = p.from; i < p.to; i++) fitOf[i] = p.fit;
+  const suspect = (i: number) => {
+    const fit = fitOf[i];
+    return !!fit && (Math.abs(bt[i]! - evalFit(fit, idx[i]!)) > ONSET_RADIUS || !hasOnset(bt[i]!));
+  };
+  for (let i = 0; i < bt.length; ) {
+    if (!suspect(i)) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < bt.length && suspect(j)) j++;
+    if (j - i >= MIN_SHORT_RUN && !tried.has(bt[i]!)) {
+      let grid = 0;
+      let supported = 0;
+      const periods: number[] = [];
+      for (const { from, to, fit } of parts) {
+        const lo = Math.max(from, i);
+        const hi = Math.min(to, j);
+        if (!fit || lo >= hi) continue;
+        periods.push(fit.c1);
+        for (let k = idx[lo]!; k <= idx[hi - 1]!; k++, grid++) if (hasOnset(evalFit(fit, k))) supported++;
+      }
+      if (supported < 0.5 * grid) return { from: i, to: j, period: median(periods) };
+    }
+    i = j;
+  }
+  return undefined;
+}
+
+/** splitFit over the ranges between breaks: a part starts at each beat whose time is in `breaks`. */
+function splitAtBreaks(bt: readonly number[], idx: readonly number[], breaks: ReadonlySet<number>, P: number): Part[] {
+  const parts: Part[] = [];
+  let from = 0;
+  for (let i = 1; i <= bt.length; i++) {
+    if (i < bt.length && !breaks.has(bt[i]!)) continue;
+    parts.push(...(i - from >= 2 ? splitFit(bt, idx, from, i, P) : [{ from, to: i, fit: null }]));
+    from = i;
+  }
+  return parts;
+}
+
+/** Sum over parts of squared RMS residual times beat count; a part without a fit counts as 25 ms RMS. */
+function squaredResidual(parts: readonly Part[]): number {
+  return parts.reduce((s, p) => s + (p.fit ? p.fit.rms : 0.025) ** 2 * (p.to - p.from), 0);
+}
+
+/**
+ * Beats strictly between frames a and b, both beats, by dynamic programming over the
+ * envelope: each interval is scored by its log ratio to the nearest of the periods (frames).
+ */
+function placeBeats(env: Float64Array, a: number, b: number, periods: readonly number[], tightness: number): number[] {
+  const fa = Math.round(a);
+  const fb = Math.min(env.length - 1, Math.round(b));
+  const minP = Math.min(...periods);
+  const maxP = Math.max(...periods);
+  const len = fb - fa + 1;
+  const score = new Float64Array(len).fill(-Infinity);
+  const back = new Int32Array(len).fill(-1);
+  score[0] = 0;
+  for (let t = 1; t < len; t++) {
+    let best = -Infinity;
+    let arg = -1;
+    for (let p = Math.max(0, Math.round(t - 2 * maxP)); p <= Math.round(t - minP / 2); p++) {
+      if (score[p] === -Infinity) continue;
+      let r = Infinity;
+      for (const P of periods) r = Math.min(r, Math.log((t - p) / P) ** 2);
+      const v = score[p]! - tightness * r;
+      if (v > best) {
+        best = v;
+        arg = p;
+      }
+    }
+    if (arg < 0) continue;
+    score[t] = env[fa + t]! + best;
+    back[t] = arg;
+  }
+  const out: number[] = [];
+  for (let t = back[len - 1]!; t > 0; t = back[t]!) out.push(fa + t);
+  return out.reverse();
+}
+
+/** Index of the value in a sorted array nearest to t. */
+function nearestIndex(sorted: readonly number[], t: number): number {
+  let best = 0;
+  for (let i = 1; i < sorted.length; i++) if (Math.abs(sorted[i]! - t) < Math.abs(sorted[best]! - t)) best = i;
+  return best;
+}
+
+/** Sum of the comb weights 1/k for k = 1..4. */
+const COMB_WEIGHT = 1 + 1 / 2 + 1 / 3 + 1 / 4;
+
+/**
+ * Median over full analysis windows of the best comb salience in [lagMin, lagMax],
+ * with each window's ACF centred on its own mean and divided by its own variance.
+ */
+function windowedSalience(sm: Float64Array, winFrames: number, hopFrames: number, lagMin: number, lagMax: number): number {
+  const values: number[] = [];
+  const last = Math.max(0, sm.length - winFrames);
+  for (let st = 0; st <= last; st += hopFrames) {
+    const e = Math.min(sm.length, st + winFrames);
+    let mean = 0;
+    for (let i = st; i < e; i++) mean += sm[i]!;
+    mean /= e - st;
+    let variance = 0;
+    for (let i = st; i < e; i++) variance += (sm[i]! - mean) ** 2;
+    variance /= e - st;
+    if (!(variance > 0)) continue;
+    const acf = autocorrelation(sm, st, e, Math.ceil(4 * lagMax));
+    let best = 0;
+    for (let lag = lagMin; lag <= lagMax; lag += 0.25) best = Math.max(best, comb(acf, lag) - mean * mean * COMB_WEIGHT);
+    values.push(best / variance);
+  }
+  return values.length ? median(values) : 0;
 }
 
 /** Mean-normalised autocorrelation of env[from, to) for lags 1..maxLag + 1. */
