@@ -14,6 +14,10 @@ export interface RecordingRef {
   duration: number;
   /** Optional URL or relative path the app can load the file from. */
   src?: string;
+  /** Decoded sample rate in Hz. */
+  sampleRate?: number;
+  /** Decoded sample frames per channel. */
+  frames?: number;
 }
 
 /**

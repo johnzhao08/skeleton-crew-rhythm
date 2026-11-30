@@ -18,6 +18,10 @@ export interface CalibrationProfile extends Calibration {
   updatedAt: string;
   /** Most recent tap test, retained raw for troubleshooting. */
   lastTapTest?: TapTestRecord;
+  /** Most recent visual tap test (tapping to flashes). */
+  lastVisualTest?: TapTestRecord;
+  /** Audio output latency (s) when the profile was calibrated. */
+  outputLatency?: number;
 }
 
 export interface TapTestRecord {
@@ -33,6 +37,8 @@ export interface TapTestRecord {
   stdMs: number;
   used: number;
   rejected: number;
+  /** What the player tapped to: clicks ("audio") or flashes ("visual"). */
+  mode?: "audio" | "visual";
 }
 
 export const NEUTRAL_CALIBRATION: Readonly<Calibration> = Object.freeze({ inputOffsetMs: 0, visualOffsetMs: 0 });
@@ -45,6 +51,11 @@ export function inputSongTime(heard: number, cal: Calibration): number {
 /** Song time the renderer should draw, given the heard song time now. */
 export function visualSongTime(heard: number, cal: Calibration): number {
   return heard + cal.visualOffsetMs / 1000;
+}
+
+/** True when the profile's saved output latency differs from the current one by more than threshold (s). */
+export function profileLatencyMismatch(profile: CalibrationProfile, currentLatency: number, threshold = 0.02): boolean {
+  return typeof profile.outputLatency === "number" && Math.abs(currentLatency - profile.outputLatency) > threshold;
 }
 
 /** Snapshot that cannot change during a scored run. */
