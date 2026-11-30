@@ -360,6 +360,44 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
         parts = nextParts;
       }
     }
+    // A fit can be tight and still miss a short tempo change: the beats of the change are
+    // outliers to it, or lie on its grid away from any onset. Re-place each such run, when
+    // the grid there lacks onsets too, by the candidate best supported by onsets, if that
+    // candidate is at another tempo, and keep it as its own part.
+    const hasOnset = (t: number) => nearestDistance(onsets, t) <= ONSET_RADIUS;
+    const breaks = new Set<number>();
+    const triedRuns = new Set<number>();
+    for (let run = findUnsupportedRun(parts, bt, idx, hasOnset, triedRuns); run; run = findUnsupportedRun(parts, bt, idx, hasOnset, triedRuns)) {
+      triedRuns.add(bt[run.from]!);
+      const a = run.from - 1;
+      const b = run.to;
+      if (a < 0 || b >= bt.length) continue;
+      const fill = fillGap(bt[a]!, bt[b]!, P / 1.5, P * 1.5, strengthAt);
+      const candidates = [bt.slice(run.from, run.to)];
+      if (fill) {
+        candidates.push(fill);
+        candidates.push(placeBeats(env, bt[a]! * fr, bt[b]! * fr, [segs[si]!.P, (fill[0]! - bt[a]!) * fr], tightness).map(toSec));
+      }
+      let best: { times: number[]; supported: number } | null = null;
+      for (const times of candidates) {
+        if (times.length < MIN_SHORT_RUN - 1) continue;
+        // The change must itself be a steady tempo: the run with its anchors fits one grid.
+        const span = [bt[a]!, ...times, bt[b]!];
+        const spacing = median(span.slice(1).map((t, i) => t - span[i]!));
+        const fit = chooseFit(span, beatIndices(span, spacing), 0, span.length, spacing);
+        if (!fit || fit.rms > MAX_RUN_RMS || Math.abs(Math.log(spacing / run.period)) < 0.05) continue;
+        const supported = times.filter(hasOnset).length / times.length;
+        if (!best || supported > best.supported) best = { times, supported };
+      }
+      if (!best || best.supported < 0.75) continue;
+      bt = [...bt.slice(0, run.from), ...best.times, ...bt.slice(run.to)];
+      // The beats on either side of the run start and end the change, so the new part holds them.
+      breaks.add(bt[a]!);
+      const after = bt[a + best.times.length + 2];
+      if (after !== undefined) breaks.add(after);
+      idx = beatIndices(bt, P);
+      parts = splitAtBreaks(bt, idx, breaks, P);
+    }
     for (const part of parts) {
       const fit = part.fit;
       if (!fit || fit.rms > 0.025) {
@@ -666,6 +704,86 @@ function refillWeakRuns(
 /** First part whose fit is missing or over 3 ms RMS and whose first beat has not been tried. */
 function findPoorPart(parts: readonly Part[], tried: ReadonlySet<number>, bt: readonly number[]): Part | undefined {
   return parts.find((p) => (!p.fit || p.fit.rms > 0.003) && p.to - p.from >= 2 && !tried.has(bt[p.from]!));
+}
+
+/** A beat counts as supported when an onset lies within this many seconds. */
+const ONSET_RADIUS = 0.03;
+
+/** Runs of at least this many beats off a fitted grid may become their own part. */
+const MIN_SHORT_RUN = 4;
+
+/** Largest RMS residual, seconds, of a re-placed run and its anchors on one grid. */
+const MAX_RUN_RMS = 0.005;
+
+/** Distance from t to the nearest value in a sorted array; Infinity when it is empty. */
+function nearestDistance(sorted: readonly number[], t: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid]! < t) lo = mid + 1;
+    else hi = mid;
+  }
+  let d = Infinity;
+  if (lo < sorted.length) d = sorted[lo]! - t;
+  if (lo > 0) d = Math.min(d, t - sorted[lo - 1]!);
+  return d;
+}
+
+/**
+ * First untried run of at least MIN_SHORT_RUN consecutive beats, possibly across parts, that
+ * are each more than ONSET_RADIUS off their part's grid or without an onset, where fewer than
+ * half of the grid points across the run have an onset. `period` is the median period of the
+ * fits across the run, seconds. Runs that touch a part without a fit are skipped.
+ */
+function findUnsupportedRun(
+  parts: readonly Part[],
+  bt: readonly number[],
+  idx: readonly number[],
+  hasOnset: (t: number) => boolean,
+  tried: ReadonlySet<number>,
+): { from: number; to: number; period: number } | undefined {
+  const fitOf = new Array<TempoFit | null>(bt.length).fill(null);
+  for (const p of parts) for (let i = p.from; i < p.to; i++) fitOf[i] = p.fit;
+  const suspect = (i: number) => {
+    const fit = fitOf[i];
+    return !!fit && (Math.abs(bt[i]! - evalFit(fit, idx[i]!)) > ONSET_RADIUS || !hasOnset(bt[i]!));
+  };
+  for (let i = 0; i < bt.length; ) {
+    if (!suspect(i)) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < bt.length && suspect(j)) j++;
+    if (j - i >= MIN_SHORT_RUN && !tried.has(bt[i]!)) {
+      let grid = 0;
+      let supported = 0;
+      const periods: number[] = [];
+      for (const { from, to, fit } of parts) {
+        const lo = Math.max(from, i);
+        const hi = Math.min(to, j);
+        if (!fit || lo >= hi) continue;
+        periods.push(fit.c1);
+        for (let k = idx[lo]!; k <= idx[hi - 1]!; k++, grid++) if (hasOnset(evalFit(fit, k))) supported++;
+      }
+      if (supported < 0.5 * grid) return { from: i, to: j, period: median(periods) };
+    }
+    i = j;
+  }
+  return undefined;
+}
+
+/** splitFit over the ranges between breaks: a part starts at each beat whose time is in `breaks`. */
+function splitAtBreaks(bt: readonly number[], idx: readonly number[], breaks: ReadonlySet<number>, P: number): Part[] {
+  const parts: Part[] = [];
+  let from = 0;
+  for (let i = 1; i <= bt.length; i++) {
+    if (i < bt.length && !breaks.has(bt[i]!)) continue;
+    parts.push(...(i - from >= 2 ? splitFit(bt, idx, from, i, P) : [{ from, to: i, fit: null }]));
+    from = i;
+  }
+  return parts;
 }
 
 /** Sum over parts of squared RMS residual times beat count; a part without a fit counts as 25 ms RMS. */
