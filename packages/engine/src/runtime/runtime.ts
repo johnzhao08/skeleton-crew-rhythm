@@ -72,6 +72,8 @@ export class RhythmRuntime {
   private cueFloor: number | null = null;
   /** The first frame after a play or seek reports seeked, so apps rebuild their visual state. */
   private reportSeek = false;
+  /** Song position of the last play or seek; sounds before it are never scheduled. */
+  private soundFloor = -Infinity;
   private readonly watcher: InterruptionWatcher | null;
   private readonly pauseOnInterrupt: boolean;
   private readonly listeners = new Map<RuntimeEvent, Set<RuntimeListener>>();
@@ -147,13 +149,15 @@ export class RhythmRuntime {
       }
     }
     this.sounds.setSounds(list);
-    if (this.transport.isPlaying) this.sounds.resync(this.clock.scheduledPosition());
+    // During the start delay the scheduled position is still before the play position.
+    if (this.transport.isPlaying) this.sounds.resync(Math.max(this.clock.scheduledPosition(), this.soundFloor));
   }
 
   async play(from?: number): Promise<void> {
     await this.transport.play(from);
     if (this.transport.isPlaying) {
       // Resync from the requested start, not the scheduled position, which sits one start delay earlier.
+      this.soundFloor = this.playedFrom;
       this.sounds.resync(this.playedFrom);
       this.startSounds();
       this.cueFloor = visualSongTime(this.playedFrom, this.cal);
@@ -161,6 +165,7 @@ export class RhythmRuntime {
       this.reportSeek = true;
     } else {
       this.player?.seek(visualSongTime(this.transport.position(), this.cal));
+      this.reportSeek = true;
     }
   }
 
@@ -172,6 +177,7 @@ export class RhythmRuntime {
 
   async seek(t: number): Promise<void> {
     await this.transport.seek(t);
+    this.soundFloor = t;
     this.sounds.resync(t);
     if (this.transport.isPlaying) this.startSounds();
     const visual = visualSongTime(t, this.cal);
@@ -211,15 +217,20 @@ export class RhythmRuntime {
     this.clock.mapper.sample();
     const heard = this.transport.position();
     const visual = visualSongTime(heard, this.cal);
-    let cueTime = visual;
-    if (this.cueFloor !== null) {
-      if (visual < this.cueFloor) cueTime = this.cueFloor;
-      else this.cueFloor = null;
-    }
-    let cues = this.player ? this.player.update(cueTime) : { fired: [], active: [], seeked: false };
+    let cues: CueUpdate;
     if (this.reportSeek) {
-      cues = { ...cues, seeked: true };
+      // The first frame after a play or seek only reports the seek, at the start position, so a
+      // late first frame never mixes "seeked" with fired edges; the next frame crosses them.
       this.reportSeek = false;
+      const at = this.cueFloor ?? visual;
+      cues = { ...(this.player ? this.player.update(at) : { fired: [], active: [] }), fired: [], seeked: true };
+    } else {
+      let cueTime = visual;
+      if (this.cueFloor !== null) {
+        if (visual < this.cueFloor) cueTime = this.cueFloor;
+        else this.cueFloor = null;
+      }
+      cues = this.player ? this.player.update(cueTime) : { fired: [], active: [], seeked: false };
     }
     const judgement = this.session ? this.session.advance(heard) : null;
     return { heard, visual, playing: this.transport.isPlaying, cues, judgement };
