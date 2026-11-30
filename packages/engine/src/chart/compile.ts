@@ -56,7 +56,7 @@ function isAnchor(a: unknown): boolean {
 }
 
 /** Why a cue read from JSON cannot be compiled, or null if its shape is valid. */
-function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reason: string } | null {
+function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number" | "invalid-hold"; reason: string } | null {
   const invalid = (reason: string) => ({ code: "invalid-cue" as const, reason });
   if (!isObject(c)) return invalid("is not an object");
   if (!isName(c.id)) return invalid("has no id");
@@ -72,6 +72,7 @@ function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reaso
   if (c.judged !== undefined && typeof c.judged !== "boolean") return invalid("has a judged flag that is not a boolean");
   if (c.lane !== undefined && !isName(c.lane)) return invalid("has a lane that is not a non-empty string");
   if (c.data !== undefined && !isObject(c.data)) return invalid("has data that is not an object");
+  if (c.hold !== undefined && typeof c.hold !== "boolean") return invalid("has a hold flag that is not a boolean");
   const numbers: Array<[string, boolean, unknown]> = [
     ["offsetBeats", c.offsetBeats !== undefined, c.offsetBeats],
     ["offsetSeconds", c.offsetSeconds !== undefined, c.offsetSeconds],
@@ -81,6 +82,7 @@ function cueProblem(c: unknown): { code: "invalid-cue" | "invalid-number"; reaso
   for (const [name, present, value] of numbers) {
     if (present && !Number.isFinite(value)) return { code: "invalid-number", reason: `has a ${name} that is not a finite number` };
   }
+  if (c.hold === true && (c.judged !== true || len === undefined)) return { code: "invalid-hold", reason: "is a hold but is not judged or has no length" };
   return null;
 }
 
@@ -320,6 +322,7 @@ export function compileChart(chart: Chart): CompiledChart {
       data: c.data ?? {},
       ...(c.lane === undefined ? {} : { lane: c.lane }),
       ...(bars ? { bar: barOf(bars, r.start) } : {}),
+      ...(c.hold === true ? { hold: true } : {}),
     });
   }
   cues.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -348,9 +351,16 @@ function barOf(bars: BarMap, t: number): { bar: number; beat: number } {
   return { bar: p.bar, beat: p.beat };
 }
 
-/** One judgement target per judged cue, at the cue start and in the cue's lane, in the given order. */
+/** One judgement target per judged cue, at the cue start and in the cue's lane, in the given order. Holds release at the cue end. */
 export function targetsFromCues(cues: readonly CompiledCue[]): Target[] {
-  return cues.filter((c) => c.judged).map((c) => (c.lane === undefined ? { id: c.id, time: c.start } : { id: c.id, time: c.start, lane: c.lane }));
+  return cues
+    .filter((c) => c.judged)
+    .map((c) => ({
+      id: c.id,
+      time: c.start,
+      ...(c.lane === undefined ? {} : { lane: c.lane }),
+      ...(c.hold === true ? { release: c.end } : {}),
+    }));
 }
 
 export function compileChartOrThrow(chart: Chart): CompiledChart {
