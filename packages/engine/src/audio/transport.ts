@@ -141,15 +141,18 @@ export class Transport {
 
   /**
    * The audio thread finished a source. Only the current source ends the
-   * transport. The last sample was rendered now and is still on its way to the
-   * listener, so the position runs on with the audio clock up to the duration.
+   * transport. The last sample is still on its way to the listener, so the
+   * position runs on with the audio clock up to the duration. The event can
+   * arrive late on the main thread, so anchor to the context time at which the
+   * end was rendered, not to when the event was handled.
    */
   private onSourceEnded(src: AudioBufferSourceNode): void {
     src.disconnect();
     if (this.source !== src) return;
     this.source = null;
     const end = this.duration;
-    this.clock.runOut(end, this.ctx.currentTime, end);
+    const renderedAt = Math.min(this.ctx.currentTime, this.clock.contextAtSong(end));
+    this.clock.runOut(end, renderedAt, end);
     this.resumeAt = end;
     this.emit("ended", end);
   }
