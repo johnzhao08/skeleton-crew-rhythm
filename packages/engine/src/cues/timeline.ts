@@ -113,12 +113,25 @@ export class CuePlayer {
   private fromSeek = false;
 
   constructor(
-    readonly timeline: CueTimeline,
+    private current: CueTimeline,
     private readonly options: { maxStep?: number } = {},
   ) {}
 
+  get timeline(): CueTimeline {
+    return this.current;
+  }
+
   get position(): number | null {
     return this.last;
+  }
+
+  /**
+   * Swap in an edited timeline at the current position. Later updates fire only
+   * the new timeline's edges after this position; a pending seek stays inclusive.
+   */
+  replaceTimeline(timeline: CueTimeline): CueUpdate {
+    this.current = timeline;
+    return { fired: [], active: this.last === null ? [] : timeline.activeAt(this.last), seeked: true };
   }
 
   seek(t: number): CueUpdate {
