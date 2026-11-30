@@ -73,7 +73,7 @@ export function normalizeChart(input: unknown): { chart: Chart; changes: ChartCh
     note(`${path}/id`, "renamed", `${isName(id) ? `Duplicate id ${id}` : "Missing id"} renamed to ${fresh}`);
     return fresh;
   };
-  const coerced = (path: string, from: unknown, to: unknown) => note(path, "coerced", `${JSON.stringify(from)} read as ${JSON.stringify(to)}`);
+  const coerced = (path: string, from: unknown, to: unknown) => note(path, "coerced", `${show(from)} read as ${show(to)}`);
 
   for (const key of ["beats", "onsets"] as const) {
     const kind = key === "beats" ? "beat" : "onset";
@@ -173,4 +173,11 @@ export function normalizeChart(input: unknown): { chart: Chart; changes: ChartCh
   });
 
   return { chart: out as unknown as Chart, changes };
+}
+
+/** Short, non-recursive description of any value for change messages. */
+function show(x: unknown): string {
+  if (typeof x === "string") return JSON.stringify(x.length > 40 ? `${x.slice(0, 40)}…` : x);
+  if (typeof x === "number" || typeof x === "boolean" || x === null || x === undefined) return String(x);
+  return Array.isArray(x) ? "an array" : `a ${typeof x}`;
 }
