@@ -227,7 +227,7 @@ describe("odd kind definitions never make compileChart throw", () => {
   const cases: [string, () => CueKindDef][] = [
     ["a throwing fields getter", () => ({ get fields(): never { throw new Error("boom"); } }) as unknown as CueKindDef],
     ["fields that is not an array", () => ({ fields: 5 }) as unknown as CueKindDef],
-    ["an enum field without options", () => ({ fields: [{ key: "k", type: "enum" }] }) as unknown as CueKindDef],
+    ["an enum field without options and a value", () => ({ fields: [{ key: "k", type: "enum" }], defaults: { k: "x" } }) as unknown as CueKindDef],
     ["a throwing defaults getter", () => ({ get defaults(): never { throw new Error("boom"); } }) as unknown as CueKindDef],
     ["validate throwing an error whose message getter throws", () => ({ validate: () => { throw { get message(): never { throw new Error("x"); } }; } }) as unknown as CueKindDef],
   ];
