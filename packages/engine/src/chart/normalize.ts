@@ -115,6 +115,19 @@ export function normalizeChart(input: unknown): { chart: Chart; changes: ChartCh
         return typeof a.markerId === "string" ? { ...a } : null;
       case "cue":
         return typeof a.cueId === "string" && (a.edge === undefined || a.edge === "start" || a.edge === "end") ? { ...a } : null;
+      case "bar": {
+        const bar = toNumber(a.bar);
+        if (bar === undefined || !Number.isInteger(bar)) return null;
+        if (typeof a.bar === "string") coerced(`${path}/bar`, a.bar, bar);
+        const out: Loose = { ...a, bar };
+        if (a.beat !== undefined) {
+          const beat = toNumber(a.beat);
+          if (beat === undefined || beat < 1) return null;
+          if (typeof a.beat === "string") coerced(`${path}/beat`, a.beat, beat);
+          out.beat = beat;
+        }
+        return out;
+      }
       default:
         return null;
     }

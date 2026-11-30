@@ -182,7 +182,7 @@ function onChartChanged(): void {
 
 function anchorText(c: Cue): string {
   const a = c.at;
-  const base = a.type === "time" ? `t=${a.time.toFixed(3)}` : a.type === "cue" ? `cue:${a.cueId}${a.edge === "end" ? ".end" : ""}` : `${a.type}:${a.markerId}`;
+  const base = a.type === "time" ? `t=${a.time.toFixed(3)}` : a.type === "cue" ? `cue:${a.cueId}${a.edge === "end" ? ".end" : ""}` : a.type === "bar" ? `bar ${a.bar}.${a.beat ?? 1}` : `${a.type}:${a.markerId}`;
   return base + (c.offsetBeats ? ` ${c.offsetBeats > 0 ? "+" : ""}${c.offsetBeats} beats` : "");
 }
 
