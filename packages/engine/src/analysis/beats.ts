@@ -224,10 +224,16 @@ function trackPieces(sf: SpectralFlux, options: BeatTrackOptions, candidatesOnly
   const C = cands.length;
   const centres: number[] = [];
   const salience: Float64Array[] = [];
+  const spans: [number, number][] = [];
   for (let s = 0; ; s += hopFrames) {
     const e = Math.min(n, s + winFrames);
-    const st = Math.max(0, e - winFrames);
-    const acf = autocorrelation(sm, st, e, Math.ceil(4 * cands[C - 1]!));
+    spans.push([Math.max(0, e - winFrames), e]);
+    if (e >= n) break;
+  }
+  const acfs = windowedAutocorrelation(sm, spans, Math.ceil(4 * cands[C - 1]!));
+  for (let w = 0; w < spans.length; w++) {
+    const [st, e] = spans[w]!;
+    const acf = acfs[w]!;
     const v = Float64Array.from(cands, (lag) => Math.max(0, comb(acf, lag)) * prior(lag));
     let max = 0;
     for (const x of v) if (x > max) max = x;
@@ -235,7 +241,6 @@ function trackPieces(sf: SpectralFlux, options: BeatTrackOptions, candidatesOnly
     for (let j = 0; j < C; j++) v[j] = v[j]! / max;
     salience.push(v);
     centres.push((st + e) / 2);
-    if (e >= n) break;
   }
 
   // 3. Viterbi over windows: small changes cost by size, jumps cost a flat amount.
@@ -1122,8 +1127,11 @@ const COMB_WEIGHT = 1 + 1 / 2 + 1 / 3 + 1 / 4;
 function windowedSalience(sm: Float64Array, winFrames: number, hopFrames: number, lagMin: number, lagMax: number): number {
   const values: number[] = [];
   const last = Math.max(0, sm.length - winFrames);
-  for (let st = 0; st <= last; st += hopFrames) {
-    const e = Math.min(sm.length, st + winFrames);
+  const spans: [number, number][] = [];
+  for (let st = 0; st <= last; st += hopFrames) spans.push([st, Math.min(sm.length, st + winFrames)]);
+  const acfs = windowedAutocorrelation(sm, spans, Math.ceil(4 * lagMax));
+  for (let w = 0; w < spans.length; w++) {
+    const [st, e] = spans[w]!;
     let mean = 0;
     for (let i = st; i < e; i++) mean += sm[i]!;
     mean /= e - st;
@@ -1131,7 +1139,7 @@ function windowedSalience(sm: Float64Array, winFrames: number, hopFrames: number
     for (let i = st; i < e; i++) variance += (sm[i]! - mean) ** 2;
     variance /= e - st;
     if (!(variance > 0)) continue;
-    const acf = autocorrelation(sm, st, e, Math.ceil(4 * lagMax));
+    const acf = acfs[w]!;
     let best = 0;
     for (let lag = lagMin; lag <= lagMax; lag += 0.25) best = Math.max(best, comb(acf, lag) - mean * mean * COMB_WEIGHT);
     values.push(best / variance);
@@ -1148,6 +1156,31 @@ function autocorrelation(env: Float64Array, from: number, to: number, maxLag: nu
     acf[lag] = s / Math.max(1, to - from - lag);
   }
   return acf;
+}
+
+/**
+ * autocorrelation() for many windows [from, to) of one envelope at once. For each lag the
+ * lagged products are summed once into a running prefix, so every window reads its sum as a
+ * difference of two prefixes: O(n * maxLag) in total instead of O(windows * window * maxLag).
+ */
+function windowedAutocorrelation(env: Float64Array, spans: readonly (readonly [number, number])[], maxLag: number): Float64Array[] {
+  const out = spans.map(() => new Float64Array(maxLag + 2));
+  const prefix = new Float64Array(env.length + 1);
+  for (let lag = 1; lag <= maxLag + 1; lag++) {
+    const m = env.length - lag;
+    let s = 0;
+    for (let i = 0; i < m; i++) {
+      prefix[i] = s;
+      s += env[i]! * env[i + lag]!;
+    }
+    prefix[Math.max(0, m)] = s;
+    for (let w = 0; w < spans.length; w++) {
+      const [from, to] = spans[w]!;
+      const end = to - lag;
+      out[w]![lag] = end > from ? (prefix[end]! - prefix[from]!) / Math.max(1, to - from - lag) : 0;
+    }
+  }
+  return out;
 }
 
 /** Autocorrelation at a fractional lag, by linear interpolation. */

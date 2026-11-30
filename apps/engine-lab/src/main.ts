@@ -1,5 +1,6 @@
 import {
   addMarker,
+  analyzeInWorker,
   analyzeRecording,
   bufferToMono,
   CalibrationStore,
@@ -35,6 +36,7 @@ import {
   TapTest,
   Transport,
   visualSongTime,
+  type AnalysisProgress,
   type AnalysisResult,
   type CalibrationProfile,
   type Chart,
@@ -102,40 +104,184 @@ function laneState(session: JudgementSession): NonNullable<typeof laneRun> {
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; k: number; cal: { inputOffsetMs: number; visualOffsetMs: number } } | null = null;
 
 // ---------- Loading ----------
-async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack): Promise<void> {
-  $("track-info").textContent = `Decoding ${name}…`;
-  const buffer = await decodeAudio(ctx, bytes);
-  const recording = await describeRecording(name, bytes, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length });
-  const advice = formatTimingAdvice(sniffAudioFormat(bytes));
-  $("format-advice-text").textContent = advice ?? "";
-  $("format-advice").hidden = advice === null;
-  const mono = bufferToMono(buffer);
-  track = { name, buffer, mono, recording, truth };
-  transport.setBuffer(buffer);
-  waveform.setAudio(mono, buffer.sampleRate);
-  $("track-info").textContent = `${name} · ${fmt(buffer.duration, 2)} s · ${buffer.sampleRate} Hz · ${buffer.numberOfChannels} ch · sha256 ${recording.sha256.slice(0, 12)}…`;
+const TRACK_BUTTONS = ["play", "rewind", "cue-flash", "cue-example", "cue-all-onsets", "export", "run-start"];
 
+// Progress bar under the track row, shown only while an analysis runs.
+const analysisProgress = document.createElement("div");
+analysisProgress.className = "row analysis-progress";
+analysisProgress.hidden = true;
+const analysisBar = document.createElement("progress");
+analysisBar.max = 1;
+const analysisStage = document.createElement("span");
+analysisStage.className = "muted small";
+analysisProgress.append(analysisBar, analysisStage);
+$("analysis-info").before(analysisProgress);
+
+function showProgress(p: AnalysisProgress): void {
+  analysisBar.value = p.fraction;
+  analysisStage.textContent = `Analysing · ${p.stage} · ${Math.round(p.fraction * 100)}%`;
+}
+
+let analysisWorker: Worker | null | undefined;
+/** The analysis worker, created on first use; null when this browser cannot start one. */
+function getAnalysisWorker(): Worker | null {
+  if (analysisWorker === undefined) {
+    try {
+      analysisWorker = new Worker(new URL("./analysisWorker.ts", import.meta.url), { type: "module" });
+    } catch (err) {
+      console.warn("Analysis worker unavailable, analysing on the main thread", err);
+      analysisWorker = null;
+    }
+  }
+  return analysisWorker;
+}
+
+/** Analyse in the worker, or on the main thread if the worker cannot be built or fails to load. */
+async function analyze(
+  mono: Float32Array,
+  sampleRate: number,
+  onProgress: (p: AnalysisProgress) => void,
+  hint?: number,
+): Promise<{ result: AnalysisResult; where: string }> {
+  const options = hint !== undefined ? { tempoHint: hint } : {};
+  const worker = getAnalysisWorker();
+  if (worker) {
+    let onError: ((e: Event) => void) | undefined;
+    try {
+      // A worker script that fails to load reports an error event, never a message.
+      const failed = new Promise<never>((_, reject) => {
+        onError = (e) => reject(new Error(e instanceof ErrorEvent ? e.message : "worker failed"));
+        worker.addEventListener("error", onError);
+      });
+      const result = await Promise.race([analyzeInWorker(worker, mono, sampleRate, { ...options, onProgress }), failed]);
+      return { result, where: "worker" };
+    } catch (err) {
+      console.warn("Worker analysis failed, analysing on the main thread", err);
+      worker.terminate();
+      analysisWorker = null;
+    } finally {
+      if (onError) worker.removeEventListener("error", onError);
+    }
+  }
+  return { result: analyzeRecording(mono, sampleRate, { ...options, onProgress }), where: "main thread" };
+}
+
+/** The one analysis path for loads and re-analyses: shows progress, then returns the outcome, or null if a newer load or re-analysis took over. */
+async function runAnalysis(
+  mono: Float32Array,
+  sampleRate: number,
+  hint: number | undefined,
+  current: () => boolean,
+): Promise<{ result: AnalysisResult; where: string; ms: number } | null> {
+  showProgress({ stage: "spectral", fraction: 0 });
+  analysisProgress.hidden = false;
+  const t0 = performance.now();
+  try {
+    const outcome = await analyze(mono, sampleRate, (p) => current() && showProgress(p), hint);
+    return current() ? { ...outcome, ms: performance.now() - t0 } : null;
+  } finally {
+    if (current()) analysisProgress.hidden = true;
+  }
+}
+
+const TEMPO_BUTTONS = ["tempo-double", "tempo-half", "tempo-reset"];
+
+let loadToken = 0;
+/** True from the start of a load or re-analysis until the current one finishes or fails; chart, cue, run, tempo and key actions do nothing meanwhile. */
+let loading = false;
+
+/** End any run and stop playback and scheduled sounds. */
+function stopEverything(): void {
+  if (run) endRun();
+  transport.pause();
+  sounds.stop();
+  $("play").textContent = "Play (P)";
+}
+
+/** Stop playback and drop the previous track and chart, so nothing runs against the new audio while it loads. */
+function enterLoading(): void {
+  // A superseded analysis can no longer hide its own progress, so the new load clears it.
+  analysisProgress.hidden = true;
+  loading = true;
+  stopEverything();
+  track = null;
+  analysis = null;
   tempoHint = undefined;
-  analyze();
+  chart = null;
+  compiled = null;
+  timeline = null;
+  judgedCues = [];
+  cuePlayer = null;
+  selectedId = null;
+  laneRun = null;
+  sounds.setSounds([]);
+  renderCueTable();
+  renderIssues();
+  updateSelectionButtons();
+  for (const id of [...TRACK_BUTTONS, ...TEMPO_BUTTONS, "seek-fade", "seek-warn", "run-stop", "replay"]) $<HTMLButtonElement>(id).disabled = true;
+  $("recording-ref").textContent = "";
+  $("analysis-info").textContent = "";
+}
 
-  chart = createChart(recording, { title: name, beats: analysis!.beats, onsets: analysis!.onsets, cues: [] });
+/** Start a load: claim the newest token and enter the loading state before anything is awaited. */
+function beginLoad(): number {
+  const token = ++loadToken;
+  enterLoading();
+  return token;
+}
+
+async function loadBytes(name: string, bytes: ArrayBuffer, truth?: DemoTrack, token = beginLoad()): Promise<void> {
+  // Every await below may let a newer load start; only the current load may touch app state or the page.
+  const current = () => token === loadToken;
+  if (!current()) return;
+  $("track-info").textContent = `Decoding ${name}…`;
+  try {
+    const buffer = await decodeAudio(ctx, bytes);
+    if (!current()) return;
+    const recording = await describeRecording(name, bytes, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length });
+    if (!current()) return;
+    const advice = formatTimingAdvice(sniffAudioFormat(bytes));
+    $("format-advice-text").textContent = advice ?? "";
+    $("format-advice").hidden = advice === null;
+    const mono = bufferToMono(buffer);
+    transport.setBuffer(buffer);
+    waveform.setAudio(mono, buffer.sampleRate);
+    $("track-info").textContent = `${name} · ${fmt(buffer.duration, 2)} s · ${buffer.sampleRate} Hz · ${buffer.numberOfChannels} ch · sha256 ${recording.sha256.slice(0, 12)}…`;
+
+    const outcome = await runAnalysis(mono, buffer.sampleRate, undefined, current);
+    if (!outcome || !current()) return;
+    track = { name, buffer, mono, recording, truth };
+    analysis = outcome.result;
+    tempoHint = undefined;
+    finishLoad(name, recording, truth, outcome.ms, outcome.where);
+  } catch (err) {
+    if (!current()) return;
+    $("track-info").textContent = `Could not load ${name}: ${(err as Error).message}`;
+  } finally {
+    if (current()) {
+      loading = false;
+      updateTempoButtons();
+    }
+  }
+}
+
+function finishLoad(name: string, recording: RecordingRef, truth: DemoTrack | undefined, ms: number, where: string): void {
+  if (!analysis) return;
+  showAnalysisStats(truth, ms, where);
+  chart = createChart(recording, { title: name, beats: analysis.beats, onsets: analysis.onsets, cues: [] });
   selectedId = null;
   viewStart = 0;
   onChartChanged();
-  for (const id of ["play", "rewind", "cue-flash", "cue-example", "cue-all-onsets", "export", "run-start"]) $<HTMLButtonElement>(id).disabled = false;
+  for (const id of TRACK_BUTTONS) $<HTMLButtonElement>(id).disabled = false;
 }
 
-/** Analyse the loaded track with the current tempo hint and show the stats. */
-function analyze(): void {
-  if (!track) return;
-  const { mono, buffer, truth } = track;
-  const t0 = performance.now();
-  analysis = analyzeRecording(mono, buffer.sampleRate, tempoHint !== undefined ? { tempoHint } : {});
-  const ms = performance.now() - t0;
+/** Show the stats for the current analysis and enable the tempo buttons it allows. */
+function showAnalysisStats(truth: DemoTrack | undefined, ms: number, where: string): void {
+  if (!analysis) return;
   const bpms = analysis.tempo.bpm;
   const candidates = analysis.tempo.candidates;
   const lines = [
-    `Analysis ${ms.toFixed(0)} ms · ${analysis.onsets.length} onsets · ${analysis.beats.length} beats · tempo ${Math.min(...bpms).toFixed(1)}–${Math.max(...bpms).toFixed(1)} BPM`,
+    `Analysis ${ms.toFixed(0)} ms (${where}) · ${analysis.onsets.length} onsets · ${analysis.beats.length} beats · tempo ${Math.min(...bpms).toFixed(1)}–${Math.max(...bpms).toFixed(1)} BPM`,
     `Global tempo ${candidates[0] ? `${candidates[0].bpm.toFixed(1)} BPM` : "—"} (${tempoHint !== undefined ? `hint ${tempoHint.toFixed(1)} BPM` : "no hint"}) · candidates ${candidates.map((c) => `${c.bpm.toFixed(1)} (${c.score.toFixed(2)})`).join(", ") || "none"}`,
   ];
   if (truth) {
@@ -149,34 +295,66 @@ function analyze(): void {
     );
   }
   $("analysis-info").textContent = lines.join("\n");
-  $<HTMLButtonElement>("tempo-double").disabled = !candidates.length;
-  $<HTMLButtonElement>("tempo-half").disabled = !candidates.length;
-  $<HTMLButtonElement>("tempo-reset").disabled = tempoHint === undefined;
+  updateTempoButtons();
 }
 
-/** Re-analyse with a new hint and merge the fresh markers into the chart, so edits and marker ids survive. */
-function reanalyze(hint: number | undefined): void {
+function updateTempoButtons(): void {
+  const candidates = analysis?.tempo.candidates ?? [];
+  $<HTMLButtonElement>("tempo-double").disabled = loading || !candidates.length;
+  $<HTMLButtonElement>("tempo-half").disabled = loading || !candidates.length;
+  $<HTMLButtonElement>("tempo-reset").disabled = loading || !analysis || tempoHint === undefined;
+}
+
+/**
+ * Re-analyse with a new hint and merge the fresh markers into the chart, so edits, cues and marker ids survive.
+ * Uses the load token like a load: a newer load or re-analysis wins, and the chart is locked until this one is done.
+ */
+async function reanalyze(hint: number | undefined): Promise<void> {
   if (!track || !chart) return;
-  tempoHint = hint;
-  analyze();
-  const merged = mergeMarkers([...chart.beats, ...chart.onsets], [...analysis!.beats, ...analysis!.onsets]);
-  chart.beats = merged.markers.filter((m) => m.kind === "beat");
-  chart.onsets = merged.markers.filter((m) => m.kind === "onset");
-  if (selectedId && !merged.markers.some((m) => m.id === selectedId)) selectedId = null;
-  log(`re-analysed ${hint !== undefined ? `with tempo hint ${hint.toFixed(1)} BPM` : "without a tempo hint"}: ${merged.removed.length} markers removed, ${merged.added.length} added, ${merged.matched} kept`);
-  onChartChanged();
+  const token = ++loadToken;
+  const current = () => token === loadToken;
+  const { mono, buffer, truth } = track;
+  loading = true;
+  stopEverything();
+  for (const id of [...TRACK_BUTTONS, ...TEMPO_BUTTONS, "seek-fade", "seek-warn", "replay"]) $<HTMLButtonElement>(id).disabled = true;
+  try {
+    const outcome = await runAnalysis(mono, buffer.sampleRate, hint, current);
+    if (!outcome || !current() || !chart) return;
+    analysis = outcome.result;
+    tempoHint = hint;
+    const merged = mergeMarkers([...chart.beats, ...chart.onsets], [...analysis.beats, ...analysis.onsets]);
+    chart.beats = merged.markers.filter((m) => m.kind === "beat");
+    chart.onsets = merged.markers.filter((m) => m.kind === "onset");
+    if (selectedId && !merged.markers.some((m) => m.id === selectedId)) selectedId = null;
+    log(`re-analysed ${hint !== undefined ? `with tempo hint ${hint.toFixed(1)} BPM` : "without a tempo hint"}: ${merged.removed.length} markers removed, ${merged.added.length} added, ${merged.matched} kept`);
+    showAnalysisStats(truth, outcome.ms, outcome.where);
+  } catch (err) {
+    if (!current()) return;
+    log(`re-analysis failed: ${(err as Error).message}`);
+  } finally {
+    if (current()) {
+      loading = false;
+      // Unlock the existing chart, whether or not the re-analysis succeeded.
+      onChartChanged();
+      for (const id of TRACK_BUTTONS) $<HTMLButtonElement>(id).disabled = false;
+      $<HTMLButtonElement>("replay").disabled = !lastRun?.inputs.length;
+      updateTempoButtons();
+    }
+  }
 }
 
 const globalBpm = () => analysis?.tempo.candidates[0]?.bpm;
 $("tempo-double").onclick = () => {
   const bpm = globalBpm();
-  if (bpm !== undefined) reanalyze(bpm * 2);
+  if (!loading && bpm !== undefined) void reanalyze(bpm * 2);
 };
 $("tempo-half").onclick = () => {
   const bpm = globalBpm();
-  if (bpm !== undefined) reanalyze(bpm / 2);
+  if (!loading && bpm !== undefined) void reanalyze(bpm / 2);
 };
-$("tempo-reset").onclick = () => reanalyze(undefined);
+$("tempo-reset").onclick = () => {
+  if (!loading) void reanalyze(undefined);
+};
 
 $("load-demo").onclick = async () => {
   const truth = generateDemoTrack({ sampleRate: 44100 });
@@ -186,7 +364,21 @@ $("load-demo").onclick = async () => {
 
 $<HTMLInputElement>("file").onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
-  if (f) await loadBytes(f.name, await f.arrayBuffer());
+  if (!f) return;
+  // Claim the load before reading the file, so a slower earlier read cannot win.
+  const token = beginLoad();
+  $("track-info").textContent = `Reading ${f.name}…`;
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await f.arrayBuffer();
+  } catch (error) {
+    if (token !== loadToken) return;
+    $("track-info").textContent = `Could not read ${f.name}: ${error instanceof Error ? error.message : "unknown error"}`;
+    analysisProgress.hidden = true;
+    loading = false;
+    return;
+  }
+  if (token === loadToken) await loadBytes(f.name, bytes, undefined, token);
 };
 
 $("download-wav").onclick = () => {
@@ -239,10 +431,11 @@ function renderCueTable(): void {
     const seek = document.createElement("button");
     seek.textContent = "▶";
     seek.title = "Seek here";
-    seek.onclick = () => cc && seekTo(cc.start - 0.5);
+    seek.onclick = () => !loading && cc && seekTo(cc.start - 0.5);
     const del = document.createElement("button");
     del.textContent = "✕";
     del.onclick = () => {
+      if (loading) return;
       chart!.cues = chart!.cues.filter((c) => c.id !== cue.id);
       onChartChanged();
     };
@@ -299,23 +492,26 @@ function addImpact(onset: Marker): void {
 }
 
 $("cue-impact").onclick = () => {
+  if (loading) return;
   const m = selectedMarker();
   if (m?.kind !== "onset") return;
   addImpact(m);
   onChartChanged();
 };
 $("cue-fade").onclick = () => {
+  if (loading) return;
   const m = selectedMarker();
   if (!m) return;
   chart!.cues.push({ id: nextId("fade"), kind: "fade", at: { type: m.kind, markerId: m.id }, length: { beats: 4 }, data: { from: 0, to: 1 } });
   onChartChanged();
 };
 $("cue-flash").onclick = () => {
-  chart!.cues.push({ id: nextId("flash"), kind: "flash", at: { type: "time", time: Math.round(clock.heard() * 1000) / 1000 } });
+  if (loading || !chart) return;
+  chart.cues.push({ id: nextId("flash"), kind: "flash", at: { type: "time", time: Math.round(clock.heard() * 1000) / 1000 } });
   onChartChanged();
 };
 $("cue-all-onsets").onclick = () => {
-  if (!chart) return;
+  if (loading || !chart) return;
   const band = $<HTMLSelectElement>("onset-band").value;
   const onsets = chart.onsets.filter((o) => band === "all" || band.split("+").includes(o.band ?? "mid"));
   // Each slam snaps to its onset, so correcting a marker moves its slam.
@@ -325,7 +521,7 @@ $("cue-all-onsets").onclick = () => {
 };
 
 $("cue-example").onclick = () => {
-  if (!chart) return;
+  if (loading || !chart) return;
   chart.cues = [];
   // Impacts on the mid-band (snare-like) onsets nearest 12.384 s and a few later, warnings two beats earlier.
   const snares = chart.onsets.filter((o) => o.band === "mid");
@@ -342,7 +538,7 @@ $("cue-example").onclick = () => {
 };
 
 $("export").onclick = () => {
-  if (!chart) return;
+  if (loading || !chart) return;
   const blob = new Blob([serializeChart(chart)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -353,7 +549,7 @@ $("export").onclick = () => {
 
 $<HTMLInputElement>("import").onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
-  if (!f) return;
+  if (!f || loading) return;
   try {
     const { chart: repaired, changes } = normalizeChart(JSON.parse(await f.text()));
     const imported = parseChart(JSON.stringify(repaired));
@@ -361,6 +557,7 @@ $<HTMLInputElement>("import").onchange = async (e) => {
       const first = changes.slice(0, 3).map((c) => `${c.path} ${c.action}: ${c.message}`);
       log(`Chart import repaired ${changes.length} field(s): ${first.join("; ")}${changes.length > 3 ? "; ..." : ""}`);
     }
+    if (loading) return;
     if (track) {
       const m = matchRecording(imported.recording, track.recording);
       if (!m.ok && !confirm(`${m.reason}. Load the chart anyway?`)) return;
@@ -393,7 +590,7 @@ transport.volume = 0.8;
 
 // ---------- Transport ----------
 async function togglePlay(): Promise<void> {
-  if (!track) return;
+  if (!track || loading) return;
   if (transport.isPlaying) {
     transport.pause();
     sounds.stop();
@@ -422,12 +619,16 @@ transport.on("ended", () => {
 });
 
 $("play").onclick = () => void togglePlay();
-$("rewind").onclick = () => void seekTo(0);
+$("rewind").onclick = () => {
+  if (!loading) void seekTo(0);
+};
 $("seek-fade").onclick = () => {
+  if (loading) return;
   const f = compiled?.cues.find((c) => c.kind === "fade");
   if (f) void seekTo((f.start + f.end) / 2);
 };
 $("seek-warn").onclick = () => {
+  if (loading) return;
   const f = compiled?.cues.find((c) => c.judged);
   if (f) void seekTo(f.start - 1);
 };
@@ -437,7 +638,7 @@ zoom.oninput = () => ($("zoom-v").textContent = `${zoom.value} s`);
 
 const wave = $<HTMLCanvasElement>("wave");
 wave.addEventListener("pointerdown", (e) => {
-  if (!track) return;
+  if (!track || loading) return;
   const m = waveform.markerAt(e.clientX, e.clientY);
   if (m) {
     selectedId = m.id;
@@ -605,7 +806,7 @@ $("cal-stop").onclick = () => (tapTest ? finishTapTest() : stopCalibration());
 
 // ---------- Judgement run ----------
 async function startRun(): Promise<void> {
-  if (!compiled || !track) return;
+  if (!compiled || !track || loading) return;
   const targets = compiled.cues.filter((c) => c.judged).map((c) => ({ id: c.id, time: c.start }));
   if (!targets.length) {
     alert("Add at least one judged impact cue first (section 3).");
@@ -672,7 +873,7 @@ function showFeedback(j: Judgement): void {
 }
 
 $("replay").onclick = () => {
-  if (!lastRun) return;
+  if (!lastRun || loading) return;
   const { targets, inputs, k, cal } = lastRun;
   const heardAt = (ms: number) => ms / 1000 + k;
   const from = Math.min(lastRun.startMs, ...inputs.map((i) => i.timestamp)) - 100;
@@ -722,6 +923,8 @@ window.addEventListener("keydown", (e) => {
     }
   }
   if (e.repeat && !e.code.startsWith("Arrow")) return;
+  // Calibration taps above still work; track, chart and marker keys wait for the load.
+  if (loading) return;
   const m = selectedMarker();
   switch (e.code) {
     case "KeyP":
