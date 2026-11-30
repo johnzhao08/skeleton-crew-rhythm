@@ -200,3 +200,36 @@ describe.each([0.25, 0.375])("the same short tempo change with the first beat at
     expect(Math.max(0, ...coverage)).toBeGreaterThanOrEqual(6);
   });
 });
+
+/** Beats at `fast` BPM, then `count` beats at `slow` BPM from about 20 s, then `fast` again until 40 s. */
+function shortChange(firstBeat: number, fast: number, slow: number, count: number) {
+  const beats: number[] = [];
+  let t = firstBeat;
+  while (t < 20) {
+    beats.push(t);
+    t += 60 / fast;
+  }
+  const slowBeats: number[] = [];
+  for (let j = 0; j < count; j++) slowBeats.push(t + (60 / slow) * j);
+  beats.push(...slowBeats);
+  for (let u = slowBeats[count - 1]! + 60 / slow; u + 0.3 < 40; u += 60 / fast) beats.push(u);
+  return { beats, slowBeats };
+}
+
+// Other short changes: fewer beats, and other tempi.
+describe.each([
+  { fast: 120, slow: 100, count: 6, firstBeat: 0.5 },
+  { fast: 120, slow: 100, count: 6, firstBeat: 0.25 },
+  { fast: 140, slow: 110, count: 8, firstBeat: 0.5 },
+  { fast: 140, slow: 110, count: 8, firstBeat: 0.3 },
+])("a short change of $count beats from $fast to $slow BPM (first beat $firstBeat s)", ({ fast, slow, count, firstBeat }) => {
+  const { beats, slowBeats } = shortChange(firstBeat, fast, slow, count);
+  const result = analyzeRecording(drumTrack(beats, 40), SAMPLE_RATE);
+  describeTracking(`short change ${fast}->${slow} x${count} @${firstBeat}`, beats, result);
+  test("the slow beats are found within 15 ms", () => {
+    for (const b of slowBeats) {
+      const nearest = result.beats.reduce((best, m) => Math.min(best, Math.abs(m.time - b)), Infinity);
+      expect(nearest).toBeLessThanOrEqual(0.015);
+    }
+  });
+});
