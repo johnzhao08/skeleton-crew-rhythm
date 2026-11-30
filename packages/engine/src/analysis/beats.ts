@@ -324,6 +324,41 @@ export function trackBeats(sf: SpectralFlux, options: BeatTrackOptions = {}): Be
         idx = beatIndices(bt, P);
         parts = splitFit(bt, idx, 0, bt.length, P);
       }
+      // A part that still fits poorly holds beats on the wrong period or phase. Re-place
+      // beats across it, between strong beats outside it, by DP over the envelope where each
+      // interval is near the segment period or a candidate period: the part's median IBI or
+      // fillGap's spacing. Keep the candidate with the most onset support if the fit improves.
+      const tried = new Set<number>();
+      for (let bad = findPoorPart(parts, tried, bt); bad; bad = findPoorPart(parts, tried, bt)) {
+        tried.add(bt[bad.from]!);
+        const isStrong = (t: number) => strengthAt(t) >= 0.3 * meanStrength;
+        let a = Math.max(0, bad.from - 3);
+        while (a > 0 && !isStrong(bt[a]!)) a--;
+        let b = Math.min(bt.length - 1, bad.to + 2);
+        while (b < bt.length - 1 && !isStrong(bt[b]!)) b++;
+        if (b - a < 2) continue;
+        const times = bt.slice(bad.from, bad.to);
+        const ibis = times.slice(1).map((t, i) => t - times[i]!);
+        const fill = fillGap(times[0]!, times[times.length - 1]!, P / 1.5, P * 1.5, strengthAt);
+        const periods = [ibis.length ? median(ibis) : P];
+        if (fill) periods.push(fill[0]! - times[0]!);
+        const support = (ts: readonly number[]) => ts.reduce((s, t) => s + strengthAt(t), 0) / Math.max(1, ts.length);
+        let best: { bt: number[]; support: number } | null = null;
+        for (const p of periods) {
+          if (!(p >= P / 1.5 && p <= P * 1.5)) continue;
+          const inner = placeBeats(env, bt[a]! * fr, bt[b]! * fr, [segs[si]!.P, p * fr], tightness).map(toSec);
+          if (!inner.length) continue;
+          const s = support(inner);
+          if (!best || s > best.support) best = { bt: [...bt.slice(0, a + 1), ...inner, ...bt.slice(b)], support: s };
+        }
+        if (!best || best.support < support(bt.slice(a + 1, b))) continue;
+        const nextIdx = beatIndices(best.bt, P);
+        const nextParts = splitFit(best.bt, nextIdx, 0, best.bt.length, P);
+        if (squaredResidual(nextParts) >= squaredResidual(parts)) continue;
+        bt = best.bt;
+        idx = nextIdx;
+        parts = nextParts;
+      }
     }
     for (const part of parts) {
       const fit = part.fit;
@@ -626,6 +661,51 @@ function refillWeakRuns(
     i = j;
   }
   return changed ? out : null;
+}
+
+/** First part whose fit is missing or over 3 ms RMS and whose first beat has not been tried. */
+function findPoorPart(parts: readonly Part[], tried: ReadonlySet<number>, bt: readonly number[]): Part | undefined {
+  return parts.find((p) => (!p.fit || p.fit.rms > 0.003) && p.to - p.from >= 2 && !tried.has(bt[p.from]!));
+}
+
+/** Sum over parts of squared RMS residual times beat count; a part without a fit counts as 25 ms RMS. */
+function squaredResidual(parts: readonly Part[]): number {
+  return parts.reduce((s, p) => s + (p.fit ? p.fit.rms : 0.025) ** 2 * (p.to - p.from), 0);
+}
+
+/**
+ * Beats strictly between frames a and b, both beats, by dynamic programming over the
+ * envelope: each interval is scored by its log ratio to the nearest of the periods (frames).
+ */
+function placeBeats(env: Float64Array, a: number, b: number, periods: readonly number[], tightness: number): number[] {
+  const fa = Math.round(a);
+  const fb = Math.min(env.length - 1, Math.round(b));
+  const minP = Math.min(...periods);
+  const maxP = Math.max(...periods);
+  const len = fb - fa + 1;
+  const score = new Float64Array(len).fill(-Infinity);
+  const back = new Int32Array(len).fill(-1);
+  score[0] = 0;
+  for (let t = 1; t < len; t++) {
+    let best = -Infinity;
+    let arg = -1;
+    for (let p = Math.max(0, Math.round(t - 2 * maxP)); p <= Math.round(t - minP / 2); p++) {
+      if (score[p] === -Infinity) continue;
+      let r = Infinity;
+      for (const P of periods) r = Math.min(r, Math.log((t - p) / P) ** 2);
+      const v = score[p]! - tightness * r;
+      if (v > best) {
+        best = v;
+        arg = p;
+      }
+    }
+    if (arg < 0) continue;
+    score[t] = env[fa + t]! + best;
+    back[t] = arg;
+  }
+  const out: number[] = [];
+  for (let t = back[len - 1]!; t > 0; t = back[t]!) out.push(fa + t);
+  return out.reverse();
 }
 
 /** Index of the value in a sorted array nearest to t. */
