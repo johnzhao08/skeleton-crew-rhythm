@@ -14,6 +14,10 @@ export interface RecordingRef {
   duration: number;
   /** Optional URL or relative path the app can load the file from. */
   src?: string;
+  /** Decoded sample rate in Hz. */
+  sampleRate?: number;
+  /** Decoded sample frames per channel. */
+  frames?: number;
 }
 
 /**
@@ -45,6 +49,8 @@ export interface Cue {
   length?: CueLength;
   /** Is this a target the player must hit? Judgement uses its start time. */
   judged?: boolean;
+  /** App-defined input lane a judged cue must be hit from, e.g. "parry". Non-empty when present. */
+  lane?: string;
   /** App-defined parameters. */
   data?: Record<string, unknown>;
 }
@@ -71,6 +77,8 @@ export interface CompiledCue {
   /** Fractional beat index of start in the chart's grid. */
   beat: number;
   data: Record<string, unknown>;
+  /** The cue's input lane; absent when the cue has none. */
+  lane?: string;
 }
 
 export interface Issue {

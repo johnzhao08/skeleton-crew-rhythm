@@ -6,13 +6,26 @@ export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisResult 
 export { trackBeats, type BeatTrackOptions, type BeatTrackResult, type TempoCurve, type TempoSegment } from "./analysis/beats.ts";
 export { detectOnsets, refineOnset, type OnsetOptions } from "./analysis/onsets.ts";
 export { spectralFlux, type SpectralFlux, type SpectralFluxOptions } from "./analysis/spectral.ts";
-export { addMarker, moveMarker, nearestMarker, removeMarker, sortMarkers, type Band, type Marker, type MarkerKind } from "./analysis/markers.ts";
+export {
+  addMarker,
+  mergeMarkers,
+  moveMarker,
+  nearestMarker,
+  removeMarker,
+  sortMarkers,
+  type Band,
+  type Marker,
+  type MarkerKind,
+  type MergeResult,
+} from "./analysis/markers.ts";
 export { matchEvents, type MatchReport } from "./analysis/evaluate.ts";
 
 // Chart
 export * from "./chart/types.ts";
-export { ChartError, compileChart, compileChartOrThrow, type CompiledChart } from "./chart/compile.ts";
+export { ChartError, compileChart, compileChartOrThrow, targetsFromCues, type CompiledChart } from "./chart/compile.ts";
 export { createChart, describeRecording, matchRecording, parseChart, serializeChart, sha256Hex, type RecordingMatch } from "./chart/serialize.ts";
+export { reanchor } from "./chart/edit.ts";
+export { sha256HexSync } from "./chart/sha256.ts";
 
 // Cues
 export { CuePlayer, CueTimeline, type ActiveCue, type CueEvent, type CueUpdate } from "./cues/timeline.ts";
@@ -22,6 +35,7 @@ export { ClockMapper, SongClock, type AudioClockLike, type ClockMapperOptions } 
 export { scheduleClick, type ClickOptions } from "./audio/click.ts";
 export { LookaheadCursor, SoundScheduler, type ScheduledSound } from "./audio/scheduler.ts";
 export { bufferToMono, decodeAudio, Transport } from "./audio/transport.ts";
+export { encodeWavPcm16, formatTimingAdvice, sniffAudioFormat, type AudioFormat } from "./audio/format.ts";
 
 // Input and judgement
 export {
@@ -30,6 +44,7 @@ export {
   judgeRun,
   JudgementSession,
   type Judgement,
+  type JudgementSessionOptions,
   type JudgementUpdate,
   type JudgeWindows,
   type RawInput,
@@ -44,10 +59,20 @@ export {
   inputSongTime,
   lockCalibration,
   NEUTRAL_CALIBRATION,
+  profileLatencyMismatch,
   visualSongTime,
   type Calibration,
   type CalibrationProfile,
   type KeyValueStorage,
   type TapTestRecord,
 } from "./calibration/profile.ts";
-export { analyzeTaps, clickTrack, TapTest, type TapAnalysis, type TapPair } from "./calibration/tapTest.ts";
+export {
+  analyzeTaps,
+  clickTrack,
+  suggestVisualOffsetMs,
+  TapTest,
+  type TapAnalysis,
+  type TapPair,
+  type TapWarning,
+} from "./calibration/tapTest.ts";
+export { OutputWatcher, type DeviceEventSource, type OutputChange } from "./calibration/outputWatcher.ts";
