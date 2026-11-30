@@ -194,6 +194,13 @@ describe("mergeMarkers", () => {
     expect(kinds["o-0002"]).toBe("onset");
   });
 
+  test("numeric ids beyond the safe-integer range keep counting in decimal", () => {
+    const r = mergeMarkers([det("o-999999999999999999999", 1)], [det("o-x", 5)]);
+    expect(r.added).toEqual(["o-1000000000000000000000"]);
+    const s = mergeMarkers([det("o-9007199254740993", 1), det("o-9007199254740994", 2)], [det("o-x", 5)]);
+    expect(s.added).toEqual(["o-9007199254740995"]);
+  });
+
   test("inputs are not mutated", () => {
     const previous = Object.freeze([Object.freeze(det("o-0001", 1)), Object.freeze(manual("o-m1", 3))]);
     const fresh = Object.freeze([Object.freeze(det("o-0009", 1.004)), Object.freeze(det("o-0010", 7))]);
