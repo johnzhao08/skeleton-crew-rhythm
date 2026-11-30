@@ -98,3 +98,4 @@ export {
   type InterruptionKind,
   type VisibilitySource,
 } from "./runtime/interruptions.ts";
+export { RhythmRuntime, type FrameState, type RuntimeOptions, type SoundFor } from "./runtime/runtime.ts";
