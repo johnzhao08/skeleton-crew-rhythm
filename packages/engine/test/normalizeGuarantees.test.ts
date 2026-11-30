@@ -247,9 +247,9 @@ describe("normalizeChart: never throws, never mutates", () => {
     const before = structuredClone(input);
     const r = normalizeChart(input);
     r.chart.onsets.push({ id: "n", kind: "onset", time: 2, strength: 1, origin: "manual" });
-    r.chart.cues.pop();
     r.chart.onsets[0]!.time = 99;
     (r.chart.cues[0] as Loose).at.time = 99;
+    r.chart.cues.pop();
     expect(input).toEqual(before);
   });
 
