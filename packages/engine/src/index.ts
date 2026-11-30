@@ -27,6 +27,7 @@ export { ChartError, compileChart, compileChartOrThrow, targetsFromCues, type Co
 export { CueKindRegistry, type CueField, type CueFieldType, type CueKindDef } from "./chart/kinds.ts";
 export { createChart, describeRecording, matchRecording, parseChart, serializeChart, sha256Hex, type RecordingMatch } from "./chart/serialize.ts";
 export { reanchor } from "./chart/edit.ts";
+export { normalizeChart, type ChartChange } from "./chart/normalize.ts";
 export { sha256HexSync } from "./chart/sha256.ts";
 
 // Cues
