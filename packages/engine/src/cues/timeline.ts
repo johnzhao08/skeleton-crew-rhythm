@@ -111,6 +111,8 @@ export class CuePlayer {
   private last: number | null = null;
   /** True after a seek until playback moves forward, so edges at the seek point still fire. */
   private fromSeek = false;
+  /** Set by interrupt(): the next update is a seek. */
+  private interrupted = false;
 
   constructor(
     private current: CueTimeline,
@@ -134,16 +136,25 @@ export class CuePlayer {
     return { fired: [], active: this.last === null ? [] : timeline.activeAt(this.last), seeked: true };
   }
 
+  /**
+   * Playback was interrupted (tab hidden, audio suspended): the next update is a
+   * seek whatever its step, so one-shots crossed meanwhile do not fire.
+   */
+  interrupt(): void {
+    this.interrupted = true;
+  }
+
   seek(t: number): CueUpdate {
     this.last = t;
     this.fromSeek = true;
+    this.interrupted = false;
     return { fired: [], active: this.timeline.activeAt(t), seeked: true };
   }
 
   update(t: number): CueUpdate {
     const maxStep = this.options.maxStep ?? 1;
     // 1 ns tolerance: a step of exactly maxStep must not become a seek through float rounding.
-    if (this.last === null || t < this.last || t - this.last > maxStep + 1e-9) return this.seek(t);
+    if (this.interrupted || this.last === null || t < this.last || t - this.last > maxStep + 1e-9) return this.seek(t);
     if (t === this.last) return { fired: [], active: this.timeline.activeAt(t), seeked: false };
     const fired = this.timeline.edgesBetween(this.last, t, this.fromSeek);
     this.fromSeek = false;
