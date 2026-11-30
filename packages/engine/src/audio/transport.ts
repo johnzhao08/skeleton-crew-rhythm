@@ -13,6 +13,14 @@ export class Transport {
   private listeners = new Map<TransportEvent, Set<(t: number) => void>>();
   /** Context-time delay before audio starts, to schedule ahead of the render thread. */
   startDelay = 0.06;
+  /** Gain ramp length (s) when a source starts or stops, so the cut does not click. */
+  fadeTime = 0.005;
+  /** Gain level the fade-in ramps to. */
+  private level = 1;
+  /** Context time the current fade-in finishes. */
+  private fadeInEnd = 0;
+  /** Song position the next play() without an argument starts from when stopped. */
+  private resumeAt = 0;
 
   constructor(
     readonly ctx: AudioContext,
@@ -40,10 +48,23 @@ export class Transport {
     this.pause();
     this.buffer = buffer;
     this.clock.stop(0);
+    this.resumeAt = 0;
   }
 
   set volume(v: number) {
-    this.gain.gain.value = v;
+    this.level = v;
+    if (!this.source) return;
+    const param = this.gain.gain;
+    const now = this.ctx.currentTime;
+    param.cancelScheduledValues(now);
+    const fadeInStart = this.fadeInEnd - this.fadeTime;
+    if (now < fadeInStart) {
+      // The source has not started yet: keep its fade-in, aimed at the new level.
+      param.setValueAtTime(0, fadeInStart);
+      param.linearRampToValueAtTime(v, this.fadeInEnd);
+    } else {
+      param.setValueAtTime(v, now);
+    }
   }
 
   /** Song time the listener hears now. */
@@ -51,12 +72,13 @@ export class Transport {
     return this.clock.heard();
   }
 
-  async play(from = this.clock.isPlaying ? this.clock.scheduledPosition() : this.clock.songAtContext(0)): Promise<void> {
+  async play(from = this.clock.isPlaying ? this.clock.scheduledPosition() : this.resumeAt): Promise<void> {
     if (this.ctx.state !== "running") await this.ctx.resume();
     this.stopSource();
     if (this.buffer && from >= this.buffer.duration) {
       const end = this.buffer.duration;
       this.clock.stop(end);
+      this.resumeAt = end;
       this.emit("ended", end);
       return;
     }
@@ -69,14 +91,25 @@ export class Transport {
       src.connect(this.gain);
       src.addEventListener("ended", () => this.onSourceEnded(src));
       this.source = src;
-      src.start(when + Math.max(0, -from), Math.max(0, from));
+      const startAt = when + Math.max(0, -from);
+      const param = this.gain.gain;
+      param.setValueAtTime(0, startAt);
+      param.linearRampToValueAtTime(this.level, startAt + this.fadeTime);
+      this.fadeInEnd = startAt + this.fadeTime;
+      src.start(startAt, Math.max(0, from));
     }
     this.emit("play", from);
   }
 
-  /** Freeze at `at`, or at the position the listener hears now. */
+  /**
+   * Freeze at `at`, or at the position the listener hears now. Without `at`,
+   * the next play() resumes from the position already sent to the speakers,
+   * so the audio still on its way out is not played twice.
+   */
   pause(at?: number): void {
-    const pos = at ?? (this.clock.isPlaying ? this.clock.heard() : this.clock.songAtContext(0));
+    const playing = this.clock.isPlaying;
+    const pos = at ?? this.position();
+    this.resumeAt = at ?? (playing ? this.clock.scheduledPosition() : this.resumeAt);
     this.stopSource();
     this.clock.stop(pos);
     this.emit("pause", pos);
@@ -91,6 +124,7 @@ export class Transport {
       await this.play(t);
     } else {
       this.clock.stop(t);
+      this.resumeAt = t;
       this.emit("seek", t);
     }
   }
@@ -105,27 +139,39 @@ export class Transport {
     for (const fn of this.listeners.get(event) ?? []) fn(t);
   }
 
-  /** The audio thread finished a source. Only the current source ends the transport. */
+  /**
+   * The audio thread finished a source. Only the current source ends the
+   * transport. The last sample was rendered now and is still on its way to the
+   * listener, so the position runs on with the audio clock up to the duration.
+   */
   private onSourceEnded(src: AudioBufferSourceNode): void {
+    src.disconnect();
     if (this.source !== src) return;
     this.source = null;
-    src.disconnect();
     const end = this.duration;
-    this.clock.stop(end);
+    this.clock.runOut(end, this.ctx.currentTime, end);
+    this.resumeAt = end;
     this.emit("ended", end);
   }
 
+  /** Fade the current source out and stop it once the fade is done. */
   private stopSource(): void {
     const src = this.source;
     if (!src) return;
     // Clear first so an "ended" fired from inside stop() is not taken as the current source.
     this.source = null;
+    const now = this.ctx.currentTime;
+    const param = this.gain.gain;
+    const current = param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(current, now);
+    param.linearRampToValueAtTime(0, now + this.fadeTime);
     try {
-      src.stop();
+      src.stop(now + this.fadeTime);
     } catch {
-      /* not started */
+      // Not started, so no "ended" will come to disconnect it.
+      src.disconnect();
     }
-    src.disconnect();
   }
 }
 

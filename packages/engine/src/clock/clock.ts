@@ -95,6 +95,9 @@ export class ClockMapper {
 export class SongClock {
   readonly mapper: ClockMapper;
   private playing = false;
+  /** Not playing, but still advancing with the context until `end` (the output tail). */
+  private runningOut = false;
+  private end = Infinity;
   private anchorCtx = 0;
   private anchorSong = 0;
 
@@ -113,18 +116,35 @@ export class SongClock {
   /** Song time `songPos` will be rendered at context time `atCtx`. */
   start(songPos: number, atCtx: number): void {
     this.playing = true;
+    this.runningOut = false;
     this.anchorSong = songPos;
     this.anchorCtx = atCtx;
+  }
+
+  /**
+   * Stop playing but keep advancing: `songPos` is rendered at context time
+   * `atCtx`, and the position then holds at `end`. Used for the audio still on
+   * its way to the listener after the last sample was rendered.
+   */
+  runOut(songPos: number, atCtx: number, end: number): void {
+    this.playing = false;
+    this.runningOut = true;
+    this.anchorSong = songPos;
+    this.anchorCtx = atCtx;
+    this.end = end;
   }
 
   /** Freeze at a song position. */
   stop(songPos = this.scheduledPosition()): void {
     this.playing = false;
+    this.runningOut = false;
     this.anchorSong = songPos;
   }
 
   songAtContext(ctxTime: number): number {
-    return this.playing ? this.anchorSong + (ctxTime - this.anchorCtx) : this.anchorSong;
+    if (this.playing) return this.anchorSong + (ctxTime - this.anchorCtx);
+    if (this.runningOut) return Math.min(this.end, this.anchorSong + (ctxTime - this.anchorCtx));
+    return this.anchorSong;
   }
 
   contextAtSong(songTime: number): number {
@@ -138,7 +158,7 @@ export class SongClock {
 
   /** Song time the listener hears at a performance timestamp, e.g. KeyboardEvent.timeStamp. */
   heardAt(perfMs: number): number {
-    if (!this.playing) return this.anchorSong;
+    if (!this.playing && !this.runningOut) return this.anchorSong;
     return this.songAtContext(this.mapper.audibleContextTime(perfMs));
   }
 
