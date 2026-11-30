@@ -15,6 +15,8 @@ export interface Target {
   id: string;
   /** Authored song time, seconds. */
   time: number;
+  /** App-defined input lane. A target with no lane accepts inputs of any lane. */
+  lane?: string;
 }
 
 /** An input as recorded: the raw timestamp and the heard song time at it. */
@@ -25,6 +27,8 @@ export interface RawInput {
   timestamp: number;
   /** Song time heard at `timestamp`, before player calibration. */
   heard: number;
+  /** Resolved input lane: the explicit lane, else the key's mapped lane. */
+  lane?: string;
 }
 
 export interface Judgement {
@@ -53,16 +57,19 @@ export function classify(error: number, windows: JudgeWindows = DEFAULT_WINDOWS)
   return error < 0 ? "early" : "late";
 }
 
+/** Lanes are compatible when either side has none or both are equal. */
+const lanesMatch = (a: string | undefined, b: string | undefined): boolean => a === undefined || b === undefined || a === b;
+
 /**
  * Pure judgement of a whole run. Each input (in time order) takes the nearest
- * unjudged target within the hit window; equal distances go to the earlier
- * target. Inputs that match nothing are strays. Targets whose window has closed by
+ * unjudged target with a compatible lane within the hit window; equal distances
+ * go to the earlier target. Inputs that match nothing are strays. Targets whose window has closed by
  * `now` without an input are misses. The result depends only on the inputs'
  * times, never on when they were processed.
  */
 export function judgeRun(
   targets: readonly Target[],
-  inputs: readonly { id: number; time: number }[],
+  inputs: readonly { id: number; time: number; lane?: string }[],
   now: number,
   windows: JudgeWindows = DEFAULT_WINDOWS,
 ): { judgements: Map<string, Judgement>; strays: number[] } {
@@ -77,7 +84,7 @@ export function judgeRun(
     let hitDistance = Infinity;
     for (let i = first; i < ts.length && ts[i]!.time - windows.hit - TIE_EPSILON <= input.time; i++) {
       const t = ts[i]!;
-      if (judgements.has(t.id)) continue;
+      if (judgements.has(t.id) || !lanesMatch(t.lane, input.lane)) continue;
       const distance = Math.abs(input.time - t.time);
       // Strictly nearer by more than the epsilon wins, so ties keep the earlier target.
       if (distance <= windows.hit + TIE_EPSILON && distance < hitDistance - TIE_EPSILON) {
@@ -112,32 +119,62 @@ export interface JudgementUpdate {
   added: Judgement[];
   /** Targets whose judgement changed, e.g. a provisional miss replaced by an input delivered late. */
   revised: Judgement[];
+  /** Targets whose judgement became final in this update. Final judgements never change. */
+  final: Judgement[];
 }
+
+export interface JudgementSessionOptions {
+  /** Lane for each key, used when `record` is given no explicit lane. */
+  keyLanes?: Readonly<Record<string, string>>;
+  /** Seconds after a target's hit window closes before its judgement is final. Default 0.05. */
+  finalizeAfter?: number;
+}
+
+const DEFAULT_FINALIZE_AFTER = 0.05;
 
 /**
  * A scored run. Calibration is locked at construction so it cannot change
  * mid-run, and every raw input is kept for troubleshooting and replay.
+ * A judgement is provisional until the calibrated now passes
+ * `target.time + windows.hit + finalizeAfter`; after that it is final and later
+ * inputs can neither take that target nor reassign the input that hit it.
  */
 export class JudgementSession {
   readonly calibration: Readonly<Calibration>;
   readonly windows: Readonly<JudgeWindows>;
   private readonly targets: readonly Target[];
+  private readonly keyLanes: Readonly<Record<string, string>>;
+  private readonly finalizeAfter: number;
   private readonly raw: RawInput[] = [];
   private current = new Map<string, Judgement>();
+  private readonly finals = new Map<string, Judgement>();
+  /** Inputs that hit a final target; they are fixed and never judged again. */
+  private readonly fixedInputs = new Set<number>();
   private strayIds: number[] = [];
   private nextId = 1;
   private lastNow = -Infinity;
   private dirty = false;
 
-  constructor(targets: readonly Target[], calibration: Calibration, windows: JudgeWindows = DEFAULT_WINDOWS) {
+  constructor(
+    targets: readonly Target[],
+    calibration: Calibration,
+    windows: JudgeWindows = DEFAULT_WINDOWS,
+    options: JudgementSessionOptions = {},
+  ) {
     this.targets = [...targets];
     this.calibration = lockCalibration(calibration);
     this.windows = Object.freeze({ ...windows });
+    this.keyLanes = { ...options.keyLanes };
+    this.finalizeAfter = options.finalizeAfter ?? DEFAULT_FINALIZE_AFTER;
   }
 
-  /** Record an input. `heard` is the song time heard at the event timestamp. */
-  record(key: string, timestamp: number, heard: number): RawInput {
-    const input: RawInput = { id: this.nextId++, key, timestamp, heard };
+  /**
+   * Record an input. `heard` is the song time heard at the event timestamp.
+   * `lane` defaults to the lane mapped to `key`, if any.
+   */
+  record(key: string, timestamp: number, heard: number, lane?: string): RawInput {
+    const resolved = lane ?? (Object.hasOwn(this.keyLanes, key) ? this.keyLanes[key] : undefined);
+    const input: RawInput = { id: this.nextId++, key, timestamp, heard, ...(resolved === undefined ? {} : { lane: resolved }) };
     this.raw.push(input);
     this.dirty = true;
     return input;
@@ -146,21 +183,44 @@ export class JudgementSession {
   /** Re-judge up to the heard song time `heardNow`. Cheap when nothing changed. */
   advance(heardNow: number): JudgementUpdate {
     const now = inputSongTime(heardNow, this.calibration);
-    if (!this.dirty && now <= this.lastNow) return { added: [], revised: [] };
+    if (!this.dirty && now <= this.lastNow) return { added: [], revised: [], final: [] };
     this.lastNow = Math.max(this.lastNow, now);
     this.dirty = false;
-    const inputs = this.raw.map((r) => ({ id: r.id, time: inputSongTime(r.heard, this.calibration) }));
-    const { judgements, strays } = judgeRun(this.targets, inputs, this.lastNow, this.windows);
+    // Final targets and the inputs that hit them are fixed: leave them out of the re-judgement.
+    const open = this.targets.filter((t) => !this.finals.has(t.id));
+    const inputs = this.raw
+      .filter((r) => !this.fixedInputs.has(r.id))
+      .map((r) => ({ id: r.id, time: inputSongTime(r.heard, this.calibration), ...(r.lane === undefined ? {} : { lane: r.lane }) }));
+    const { judgements, strays } = judgeRun(open, inputs, this.lastNow, this.windows);
     const added: Judgement[] = [];
     const revised: Judgement[] = [];
+    const final: Judgement[] = [];
     for (const [id, j] of judgements) {
       const prev = this.current.get(id);
       if (!prev) added.push(j);
       else if (prev.inputId !== j.inputId || prev.verdict !== j.verdict) revised.push(j);
     }
+    for (const t of open) {
+      const j = judgements.get(t.id);
+      if (!j || t.time + this.windows.hit + this.finalizeAfter + TIE_EPSILON >= this.lastNow) continue;
+      this.finals.set(t.id, j);
+      if (j.inputId !== null) this.fixedInputs.add(j.inputId);
+      final.push(j);
+    }
+    for (const [id, j] of this.finals) judgements.set(id, j);
     this.current = judgements;
     this.strayIds = strays;
-    return { added, revised };
+    return { added, revised, final };
+  }
+
+  /** Whether the target's judgement is final and can no longer change. */
+  isFinal(targetId: string): boolean {
+    return this.finals.has(targetId);
+  }
+
+  /** Final judgements, sorted by target time. */
+  finalJudgements(): Judgement[] {
+    return [...this.finals.values()].sort((a, b) => a.targetTime - b.targetTime);
   }
 
   judgements(): Judgement[] {

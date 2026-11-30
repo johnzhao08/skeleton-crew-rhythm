@@ -111,7 +111,9 @@ describe("JudgementSession", () => {
   });
 
   test("an input delivered after its target was provisionally missed revises the miss", () => {
-    const s = new JudgementSession(targets, { inputOffsetMs: 0, visualOffsetMs: 0 });
+    // Judgements now become final 50 ms after the window by default; keep this miss
+    // provisional so the late delivery can still revise it.
+    const s = new JudgementSession(targets, { inputOffsetMs: 0, visualOffsetMs: 0 }, undefined, { finalizeAfter: Infinity });
     expect(s.advance(1.5).added[0]!.verdict).toBe("miss");
     s.record("Space", 0, 1.01);
     const u = s.advance(1.5);
