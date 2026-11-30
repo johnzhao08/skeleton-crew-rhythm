@@ -9,6 +9,7 @@ import {
   serializeChart,
   type Chart,
   type Marker,
+  reanchor,
 } from "../src/index.ts";
 
 const recording = { name: "demo.wav", sha256: "abc", byteLength: 1, duration: 30 };
@@ -465,5 +466,25 @@ describe("meter serialization", () => {
   test("parseChart accepts a chart with no meter", () => {
     const back = parseChart(serializeChart(meterChart(undefined)));
     expect(back.meter).toBeUndefined();
+  });
+});
+
+describe("reanchor with bar anchors", () => {
+  test("keeps the bar anchor and solves the offset so the cue lands on the new time", () => {
+    const chart = meterChart(spec);
+    chart.cues = [{ id: "x", kind: "x", at: { type: "bar", bar: 2 } }];
+    const compiled = compileChartOrThrow(chart);
+    expect(compiled.byId.get("x")!.start).toBeCloseTo(3.0, 9);
+    const moved = reanchor(chart.cues[0]!, 3.25, compiled);
+    expect(moved.at).toEqual({ type: "bar", bar: 2 });
+    const after = compileChartOrThrow({ ...chart, cues: [moved] });
+    expect(after.byId.get("x")!.start).toBeCloseTo(3.25, 9);
+  });
+
+  test("throws when the chart has no meter", () => {
+    const chart = meterChart(undefined);
+    const cue = { id: "x", kind: "x", at: { type: "bar" as const, bar: 2 } };
+    const compiled = compileChart({ ...chart, cues: [] });
+    expect(() => reanchor(cue, 3, compiled)).toThrow(/meter|bar/i);
   });
 });
