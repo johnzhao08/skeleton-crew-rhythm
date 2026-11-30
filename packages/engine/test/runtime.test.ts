@@ -167,8 +167,20 @@ describe("RhythmRuntime: sounds and cue edges", () => {
     const from = 3;
     rt.setChart(chartOf([cue("pre", from - rt.transport.startDelay / 2), cue("on", from + 0.2)]), log.soundFor);
     await rt.play(from);
-    advance(1, () => rt.frame());
+    const fired: string[] = [];
+    advance(1, () => fired.push(...firedIds(rt.frame())));
     expect(log.ids()).toEqual(["on"]);
+    expect(fired).toEqual(["on"]);
+  });
+
+  test("a cue exactly at the play position still fires once", async () => {
+    const rt = makeRuntime();
+    const log = soundLog();
+    rt.setChart(chartOf([cue("at", 3)]), log.soundFor);
+    await rt.play(3);
+    const fired: string[] = [];
+    advance(0.5, () => fired.push(...firedIds(rt.frame())));
+    expect(fired).toEqual(["at"]);
   });
 });
 
