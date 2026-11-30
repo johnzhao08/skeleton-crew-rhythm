@@ -11,6 +11,7 @@ import {
   type OutputChange,
   type SongClock,
   type TapTestRecord,
+  CalibrationStore,
 } from "../src/index.ts";
 
 /** Fake audio context with a mutable output latency. */
@@ -138,10 +139,16 @@ describe("visual calibration", () => {
     expect(tapped(new TapTest(clock, clicks, 100, "audio")).mode).toBe("audio");
   });
 
-  test("a profile can hold a lastVisualTest record", () => {
+  test("a saved profile keeps its lastVisualTest record and output latency", () => {
     const record = tapped(new TapTest(clock, clicks, 100, "visual"));
-    const profile: CalibrationProfile = { ...({} as CalibrationProfile), lastVisualTest: record };
-    expect(profile.lastVisualTest!.mode).toBe("visual");
+    const data = new Map<string, string>();
+    const store = new CalibrationStore({ getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) });
+    const profile: CalibrationProfile = { setupId: "tv", inputOffsetMs: 30, visualOffsetMs: 45, updatedAt: "", lastVisualTest: record, outputLatency: 0.12 };
+    store.save(profile);
+    const loaded = store.load("tv");
+    expect(loaded.lastVisualTest!.mode).toBe("visual");
+    expect(loaded.lastVisualTest!.taps).toEqual(record.taps);
+    expect(loaded.outputLatency).toBe(0.12);
   });
 
   test("suggestVisualOffsetMs subtracts the input offset from the visual tap median", () => {
