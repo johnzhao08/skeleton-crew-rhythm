@@ -25,6 +25,7 @@ export function serializeChart(chart: Chart): string {
     recording: chart.recording,
     beats: sortM(chart.beats),
     onsets: sortM(chart.onsets),
+    ...(chart.meter ? { meter: chart.meter } : {}),
     cues: chart.cues,
   };
   return JSON.stringify(out, null, 2) + "\n";
@@ -37,7 +38,7 @@ export function parseChart(json: string): Chart {
   const rec: unknown = data.recording;
   if (typeof rec !== "object" || rec === null || Array.isArray(rec)) throw new Error("Chart has no recording reference");
   // Per-item problems are left to compileChart, which reports them as issues.
-  for (const key of ["beats", "onsets", "cues"] as const) {
+  for (const key of ["beats", "onsets", "meter", "cues"] as const) {
     if (key in data && !Array.isArray(data[key])) throw new Error(`Chart ${key} must be an array`);
   }
   return {
@@ -47,6 +48,7 @@ export function parseChart(json: string): Chart {
     recording: data.recording as RecordingRef,
     beats: data.beats ?? [],
     onsets: data.onsets ?? [],
+    ...(data.meter !== undefined ? { meter: data.meter } : {}),
     cues: data.cues ?? [],
   };
 }
