@@ -268,7 +268,16 @@ $<HTMLInputElement>("file").onchange = async (e) => {
   // Claim the load before reading the file, so a slower earlier read cannot win.
   const token = beginLoad();
   $("track-info").textContent = `Reading ${f.name}…`;
-  const bytes = await f.arrayBuffer();
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await f.arrayBuffer();
+  } catch (error) {
+    if (token !== loadToken) return;
+    $("track-info").textContent = `Could not read ${f.name}: ${error instanceof Error ? error.message : "unknown error"}`;
+    analysisProgress.hidden = true;
+    loading = false;
+    return;
+  }
   if (token === loadToken) await loadBytes(f.name, bytes, undefined, token);
 };
 
