@@ -200,6 +200,8 @@ function stopEverything(): void {
 
 /** Stop playback and drop the previous track and chart, so nothing runs against the new audio while it loads. */
 function enterLoading(): void {
+  // A superseded analysis can no longer hide its own progress, so the new load clears it.
+  analysisProgress.hidden = true;
   loading = true;
   stopEverything();
   track = null;
