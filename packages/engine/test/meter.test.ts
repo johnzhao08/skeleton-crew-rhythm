@@ -488,3 +488,18 @@ describe("reanchor with bar anchors", () => {
     expect(() => reanchor(cue, 3, compiled)).toThrow(/meter|bar/i);
   });
 });
+
+describe("meter edge cases", () => {
+  test("a later duplicate is ignored even when the earlier entry on that marker was invalid", () => {
+    const c = compileChart(meterChart([{ markerId: "b-2", beatsPerBar: 0 }, { markerId: "b-2", beatsPerBar: 3 }]));
+    expect(c.issues.filter((i) => i.code === "invalid-meter")).toHaveLength(2);
+    expect(c.bars).toBeNull();
+  });
+
+  test("inside a short bar beatsPerBar is the meter in force for that bar", () => {
+    const c = compileChartOrThrow(meterChart([{ markerId: "b-2", beatsPerBar: 4 }, { markerId: "b-4", beatsPerBar: 3 }]));
+    expect(c.bars!.position(1.5).bar).toBe(1);
+    expect(c.bars!.position(1.5).beatsPerBar).toBe(4);
+    expect(c.bars!.position(2.0)).toMatchObject({ bar: 2, beat: 1, beatsPerBar: 3 });
+  });
+});
