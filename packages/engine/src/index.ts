@@ -1,5 +1,6 @@
 // Tempo
 export { BeatGrid } from "./tempo/beatGrid.ts";
+export { BarMap } from "./tempo/barMap.ts";
 
 // Analysis
 export { analyzeRecording, mixToMono, type AnalysisOptions, type AnalysisResult } from "./analysis/analyze.ts";
