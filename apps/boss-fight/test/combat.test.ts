@@ -12,10 +12,10 @@ const j = (verdict: Judgement["verdict"], errorMs = 0): Judgement => ({
 });
 
 describe("newCombat", () => {
-  it("gives the boss 70% of the total slam damage, rounded, and the player 100 health", () => {
+  it("gives the boss the total damage of every slam, so its bar can only empty on the song's last slam, and the player 100 health", () => {
     const c = newCombat([10, 10, 20]);
-    expect(c.bossMax).toBe(28);
-    expect(c.bossHp).toBe(28);
+    expect(c.bossMax).toBe(40);
+    expect(c.bossHp).toBe(40);
     expect(c.playerHp).toBe(100);
     expect(c.outcome).toBe("fighting");
   });
@@ -25,7 +25,7 @@ describe("applyJudgement", () => {
   it("turns an on-time parry fully back on the boss", () => {
     const { state, event } = applyJudgement(newCombat([20, 20]), j("on-time", 12), 20);
     expect(event).toEqual({ kind: "parry", bossDamage: 20, playerDamage: 0 });
-    expect(state.bossHp).toBe(8);
+    expect(state.bossHp).toBe(20);
     expect(state.playerHp).toBe(100);
     expect(state.streak).toBe(1);
   });
@@ -34,7 +34,7 @@ describe("applyJudgement", () => {
     const after = applyJudgement(newCombat([20, 20]), j("on-time"), 20).state;
     const { state, event } = applyJudgement(after, j("late", 90), 20);
     expect(event).toEqual({ kind: "glance", bossDamage: 10, playerDamage: 0 });
-    expect(state.bossHp).toBe(0);
+    expect(state.bossHp).toBe(10);
     expect(state.streak).toBe(0);
     expect(applyJudgement(newCombat([20]), j("early", -90), 20).event.kind).toBe("glance");
   });
@@ -43,7 +43,7 @@ describe("applyJudgement", () => {
     const { state, event } = applyJudgement(newCombat([30]), j("miss"), 30);
     expect(event).toEqual({ kind: "hit", bossDamage: 0, playerDamage: 30 });
     expect(state.playerHp).toBe(70);
-    expect(state.bossHp).toBe(21);
+    expect(state.bossHp).toBe(30);
   });
 
   it("never drops health below zero", () => {
@@ -52,15 +52,20 @@ describe("applyJudgement", () => {
     expect(s.bossHp).toBe(0);
   });
 
-  it("ends the fight as won when the boss reaches zero and as lost when the player does", () => {
-    expect(applyJudgement(newCombat([10]), j("on-time"), 10).state.outcome).toBe("won");
+  it("keeps fighting when the boss's health reaches zero; only the end of the song beats the boss", () => {
+    const s = applyJudgement(newCombat([10]), j("on-time"), 10).state;
+    expect(s.bossHp).toBe(0);
+    expect(s.outcome).toBe("fighting");
+  });
+
+  it("ends the fight as lost the moment the player's health reaches zero", () => {
     expect(applyJudgement(newCombat([10]), j("miss"), 100).state.outcome).toBe("lost");
   });
 
-  it("changes nothing once the fight is over", () => {
-    const won = applyJudgement(newCombat([10]), j("on-time"), 10).state;
-    const { state, event } = applyJudgement(won, j("miss"), 50);
-    expect(state).toEqual(won);
+  it("changes nothing once the fight is lost", () => {
+    const lost = applyJudgement(newCombat([10]), j("miss"), 100).state;
+    const { state, event } = applyJudgement(lost, j("miss"), 50);
+    expect(state).toEqual(lost);
     expect(event).toEqual({ kind: "hit", bossDamage: 0, playerDamage: 0 });
   });
 
@@ -72,13 +77,15 @@ describe("applyJudgement", () => {
 });
 
 describe("finishCombat", () => {
-  it("marks a fight that ends with both standing as survived", () => {
-    expect(finishCombat(newCombat([10])).outcome).toBe("survived");
+  it("beats the boss when the song ends with the player standing, however much health the boss has left", () => {
+    expect(finishCombat(newCombat([10])).outcome).toBe("won");
+    const glanced = applyJudgement(newCombat([20]), j("late", 90), 20).state;
+    expect(finishCombat(glanced).outcome).toBe("won");
   });
 
-  it("keeps a decided outcome", () => {
-    const won = applyJudgement(newCombat([10]), j("on-time"), 10).state;
-    expect(finishCombat(won).outcome).toBe("won");
+  it("keeps a lost fight lost", () => {
+    const lost = applyJudgement(newCombat([10]), j("miss"), 100).state;
+    expect(finishCombat(lost).outcome).toBe("lost");
   });
 });
 

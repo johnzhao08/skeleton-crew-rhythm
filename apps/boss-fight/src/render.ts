@@ -1,7 +1,7 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { CombatState } from "./combat.ts";
 import type { Direction } from "./encounter.ts";
-import { attacksAt, beatPulse, type Attack } from "./visuals.ts";
+import { attacksAt, beatPulse, shards, type Attack } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -17,7 +17,11 @@ export interface ArenaView {
   pressAt: number;
   pressDir: Direction | null;
   reducedMotion: boolean;
+  /** The end-of-fight animation: the boss dying (won) or the player shattering (lost), 0 to 1. */
+  outro?: { kind: "won" | "lost"; progress: number } | null;
 }
+
+const PLAYER_SHARDS = shards(7);
 
 // The world: one danger colour (purple), one player colour (orange), on violet black.
 const INK = "#0c0814";
@@ -122,6 +126,79 @@ function drawAttack(g: CanvasRenderingContext2D, G: Geometry, a: Attack, verdict
 }
 
 /** The Drum Lich: a spiked purple star with one eye, breathing on the beat. */
+/**
+ * The boss's death: it seizes and flashes bone, then bursts into its spikes,
+ * which fly out and fade, while two purple rings blow outward.
+ */
+function drawBossDeath(g: CanvasRenderingContext2D, G: Geometry, p: number, reducedMotion: boolean): void {
+  const { bx, by, br } = G;
+  const spikes = 9;
+  const inner = br * 0.66;
+  const seize = Math.min(1, p / 0.3);
+  const burst = Math.max(0, (p - 0.3) / 0.7);
+  const shake = reducedMotion || burst > 0 ? 0 : seize * 6 * G.s;
+  const cx = bx + Math.sin(p * 160) * shake;
+  const cy = by + Math.cos(p * 130) * shake;
+
+  for (const [delay, color] of [[0, PURPLE], [0.15, PURPLE_HI]] as const) {
+    const q = Math.max(0, (burst - delay) / (1 - delay));
+    if (q <= 0 || q >= 1) continue;
+    const r = br * (1 + q * 5);
+    const thick = br * 0.35 * (1 - q);
+    g.fillStyle = alpha(color, 1 - q);
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.arc(cx, cy, Math.max(0, r - thick), 0, Math.PI * 2, true);
+    g.fill();
+  }
+
+  const k = easeOut(burst);
+  const swell = 1 + 0.15 * seize;
+  for (let i = 0; i < spikes; i++) {
+    const a = (i * 2 * Math.PI) / spikes;
+    const half = Math.PI / spikes;
+    const d = k * br * 3.2;
+    g.save();
+    g.translate(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+    g.rotate(k * (i % 2 ? 2.4 : -2.4));
+    const strobe = burst === 0 && seize > 0.4 && Math.floor(p * 40) % 2 === 1;
+    g.fillStyle = burst > 0 ? alpha(PURPLE, 1 - burst) : strobe ? BONE : PURPLE;
+    g.beginPath();
+    g.moveTo(Math.cos(a - half) * inner, Math.sin(a - half) * inner);
+    g.lineTo(Math.cos(a) * br * swell, Math.sin(a) * br * swell);
+    g.lineTo(Math.cos(a + half) * inner, Math.sin(a + half) * inner);
+    g.lineTo(0, 0);
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+
+  // The eye shrinks to nothing as the body bursts.
+  const eye = br * 0.24 * (1 - k);
+  if (eye > 0.5) {
+    g.fillStyle = BONE;
+    g.beginPath();
+    g.arc(cx, cy, eye, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+/** The player's block shattering into sixteen orange pieces that fly out, spin, fall and fade. */
+function drawPlayerShatter(g: CanvasRenderingContext2D, G: Geometry, p: number): void {
+  const size = G.half * 2;
+  const k = easeOut(p);
+  for (const sh of PLAYER_SHARDS) {
+    g.save();
+    g.translate(G.px + (sh.x + sh.vx * 0.45 * k) * size * 1.4, G.py + (sh.y + sh.vy * 0.45 * k + 1.2 * p * p) * size * 1.4);
+    g.rotate(sh.spin * k * Math.PI);
+    g.fillStyle = alpha(p < 0.1 ? BONE : ORANGE, 1 - p * p);
+    // Pieces start a little larger than a quarter block, so the burst reads as the block itself breaking.
+    const q = (size / 2.2) * (1 - 0.5 * p);
+    g.fillRect(-q / 2, -q / 2, q, q);
+    g.restore();
+  }
+}
+
 function drawBoss(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, attacks: Attack[], pulse: number): void {
   const windup = attacks.filter((a) => a.state === "windup").reduce((m, a) => Math.max(m, a.progress), 0);
   const hurt = attacks.some((a) => a.state === "strike" && a.progress > 0.7 && (v.verdicts.get(a.id) ?? "miss") !== "miss");
@@ -206,7 +283,8 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const s = Math.min(w, h) / 820;
   const G: Geometry = { w, h, s, px: w / 2, py: h * 0.6, half: 19 * s, lane: 62 * s, bx: w / 2, by: h * 0.24, br: Math.min(w, h) * 0.1 };
   const pulse = beatPulse(v.grid, v.t) * (v.reducedMotion ? 0.4 : 1);
-  const attacks = v.timeline ? attacksAt(v.timeline, v.t) : [];
+  const outro = v.outro ?? null;
+  const attacks = v.timeline && !outro ? attacksAt(v.timeline, v.t) : [];
 
   g.fillStyle = INK;
   g.fillRect(0, 0, w, h);
@@ -220,9 +298,21 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     const amp = (1 - hit.progress) * 12 * s;
     g.translate(Math.sin(v.t * 90) * amp, Math.cos(v.t * 110) * amp);
   }
+  if (outro?.kind === "lost" && !v.reducedMotion && outro.progress < 0.35) {
+    const amp = (1 - outro.progress / 0.35) * 16 * s;
+    g.translate(Math.sin(outro.progress * 220) * amp, Math.cos(outro.progress * 180) * amp);
+  }
 
   for (const a of attacks) drawAttack(g, G, a, v.verdicts.get(a.id));
-  drawBoss(g, G, v, attacks, pulse);
+  if (outro?.kind === "won") drawBossDeath(g, G, outro.progress, v.reducedMotion);
+  else drawBoss(g, G, v, attacks, pulse);
+
+  if (outro?.kind === "lost") {
+    drawPlayerShatter(g, G, outro.progress);
+    g.restore();
+    drawHud(g, G, v);
+    return;
+  }
 
   // The player: an orange block. A press raises a shield on that side.
   const since = v.t - v.pressAt;
@@ -247,11 +337,7 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   }
   g.restore();
 
-  if (v.combat) {
-    const c = v.combat;
-    hairline(g, G, 40 * s, c.bossHp / Math.max(1, c.bossMax), PURPLE, "DRUM LICH", `${Math.ceil(c.bossHp)}`, true);
-    hairline(g, G, h - 44 * s, c.playerHp / c.playerMax, ORANGE, "YOU", `${c.streak > 1 ? `×${c.streak}   ` : ""}${Math.ceil(c.playerHp)}`, false);
-  }
+  drawHud(g, G, v);
 
   if (v.feedback && v.t >= v.feedback.at && v.t - v.feedback.at < 0.8) {
     const age = (v.t - v.feedback.at) / 0.8;
@@ -271,5 +357,16 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     }
     g.globalAlpha = 1;
     g.textAlign = "left";
+  }
+}
+
+function drawHud(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  const { s, h } = G;
+  if (v.combat) {
+    const c = v.combat;
+    // During the boss's death its bar drains to empty.
+    const drain = v.outro?.kind === "won" ? 1 - easeOut(Math.min(1, v.outro.progress / 0.5)) : 1;
+    hairline(g, G, 40 * s, (c.bossHp / Math.max(1, c.bossMax)) * drain, PURPLE, "DRUM LICH", `${Math.ceil(c.bossHp * drain)}`, true);
+    hairline(g, G, h - 44 * s, c.playerHp / c.playerMax, ORANGE, "YOU", `${c.streak > 1 ? `×${c.streak}   ` : ""}${Math.ceil(c.playerHp)}`, false);
   }
 }
