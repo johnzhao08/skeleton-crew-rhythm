@@ -1,6 +1,6 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
-import type { CombatState } from "./combat.ts";
-import type { Direction } from "./encounter.ts";
+import type { Score } from "@skeleton-crew/game";
+import type { Direction } from "./game.ts";
 import { attacksAt, beatPulse, shards, type Attack } from "./visuals.ts";
 
 export interface ArenaView {
@@ -8,7 +8,7 @@ export interface ArenaView {
   t: number;
   timeline: CueTimeline | null;
   grid: Pick<BeatGrid, "beatAt"> | null;
-  combat: CombatState | null;
+  combat: Score | null;
   /** Latest verdict for each slam so far, by slam id, to draw parries and hits. */
   verdicts: ReadonlyMap<string, Verdict>;
   /** Latest feedback, shown for a moment after `at` (visual song time, seconds). */
@@ -366,7 +366,7 @@ function drawHud(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
     const c = v.combat;
     // During the boss's death its bar drains to empty.
     const drain = v.outro?.kind === "won" ? 1 - easeOut(Math.min(1, v.outro.progress / 0.5)) : 1;
-    hairline(g, G, 40 * s, (c.bossHp / Math.max(1, c.bossMax)) * drain, PURPLE, "DRUM LICH", `${Math.ceil(c.bossHp * drain)}`, true);
-    hairline(g, G, h - 44 * s, c.playerHp / c.playerMax, ORANGE, "YOU", `${c.streak > 1 ? `×${c.streak}   ` : ""}${Math.ceil(c.playerHp)}`, false);
+    hairline(g, G, 40 * s, (c.foe!.hp / Math.max(1, c.foe!.max)) * drain, PURPLE, "DRUM LICH", `${Math.ceil(c.foe!.hp * drain)}`, true);
+    hairline(g, G, h - 44 * s, c.player!.hp / c.player!.max, ORANGE, "YOU", `${c.combo > 1 ? `×${c.combo}   ` : ""}${Math.ceil(c.player!.hp)}`, false);
   }
 }
