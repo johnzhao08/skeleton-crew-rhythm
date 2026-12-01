@@ -15,6 +15,7 @@ import {
   scheduleClick,
   SoundScheduler,
   TapTest,
+  visualSongTime,
   Transport,
   type Calibration,
   type CalibrationProfile,
@@ -29,8 +30,9 @@ import {
 import { encodeWav, generateDemoTrack } from "@skeleton-crew/engine/fixtures";
 import { applyJudgement, feedbackText, finishCombat, newCombat, type CombatEvent, type CombatState } from "./combat.ts";
 import bundled from "./encounter.chart.json" with { type: "json" };
-import { DIRECTION_KEYS, loadEncounter, slamDamage, type Direction, type Encounter } from "./encounter.ts";
+import { DIRECTION_KEYS, loadEncounter, slamDamage, slamDirection, type Direction, type Encounter } from "./encounter.ts";
 import { drawArena } from "./render.ts";
+import { OUTRO_MS, outroProgress } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -67,6 +69,12 @@ let combat: CombatState | null = null;
 let feedback: { text: string; verdict: Verdict; at: number } | null = null;
 let pressAt = -Infinity;
 let pressDir: Direction | null = null;
+/** Latest verdict per slam in the running fight, for the arena to draw parries and hits. */
+const verdicts = new Map<string, Verdict>();
+/** The end-of-fight animation in progress, if any. It runs after the song stops, on the wall clock. */
+let outro: { kind: "won" | "lost"; startMs: number } | null = null;
+let outroTimer: ReturnType<typeof setTimeout> | null = null;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; cal: Calibration } | null = null;
 
 // ---------- Track and chart ----------
@@ -157,16 +165,26 @@ async function startFight(): Promise<void> {
   fight = { combat: newCombat(encounter.slams.map(slamDamage)), rows: new Map(), session, startMs: performance.now() };
   combat = fight.combat;
   feedback = null;
+  verdicts.clear();
+  outro = null;
+  if (outroTimer) clearTimeout(outroTimer);
+  outroTimer = null;
   $("results").querySelector("tbody")!.replaceChildren();
   $("results-empty").hidden = false;
   $("outcome").textContent = "";
+  showPanel(false);
+  $("title-card").hidden = true;
+  $("end-card").hidden = true;
   await runtime.play();
   button("start").disabled = true;
-  button("stop").disabled = false;
+  button("stop").hidden = false;
   showStatus();
 }
 
-/** End the fight. When the song ends, slams still open count; when the player stops, they do not. */
+/**
+ * End the fight. When the song ends, slams still open count and a player still standing
+ * beats the boss; when the player stops, nothing is decided. A loss ends it at once.
+ */
 function endFight(reason: "ended" | "stopped"): void {
   if (!fight || !encounter) return;
   const run = fight;
@@ -174,14 +192,23 @@ function endFight(reason: "ended" | "stopped"): void {
   const closing = runtime.endRun();
   if (reason === "ended") for (const j of closing) applyFinal(run, j);
   runtime.pause();
-  run.combat = finishCombat(run.combat);
+  if (reason === "ended") run.combat = finishCombat(run.combat);
   combat = run.combat;
   lastRun = { targets: encounter.targets, inputs: [...run.session.inputs()], startMs: run.startMs, endMs: performance.now(), cal: { ...run.session.calibration } };
   const o = run.combat.outcome;
-  $("outcome").textContent = reason === "stopped" && o === "survived" ? "Fight stopped." : o === "won" ? "The Drum Lich falls." : o === "lost" ? "You were crushed." : "You survived the song.";
+  $("outcome").textContent = o === "won" ? "The Drum Lich falls." : o === "lost" ? "You shattered." : "Fight stopped.";
+  $("outcome").className = `outcome ${o}`;
+  renderTally(run);
   renderResults(run);
+  // Play the boss's death or the player shattering, then show the end card.
+  if (o === "won" || o === "lost") {
+    outro = { kind: o, startMs: performance.now() };
+    outroTimer = setTimeout(() => ($("end-card").hidden = false), OUTRO_MS + 150);
+  } else {
+    $("end-card").hidden = false;
+  }
   button("start").disabled = false;
-  button("stop").disabled = true;
+  button("stop").hidden = true;
   button("replay").disabled = !lastRun.inputs.length;
 }
 
@@ -195,6 +222,21 @@ function applyFinal(run: Fight, j: Judgement): void {
   run.rows.set(j.targetId, { j, event });
 }
 
+function renderTally(run: Fight): void {
+  const counts: Record<Verdict, number> = { "on-time": 0, early: 0, late: 0, miss: 0 };
+  for (const { j } of run.rows.values()) counts[j.verdict]++;
+  const dl = $("tally");
+  dl.replaceChildren();
+  for (const [v, label] of [["on-time", "on time"], ["early", "early"], ["late", "late"], ["miss", "missed"]] as const) {
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = label;
+    dd.textContent = String(counts[v]);
+    dd.className = v;
+    dl.append(dt, dd);
+  }
+}
+
 function renderResults(run: Fight): void {
   const body = $("results").querySelector("tbody")!;
   body.replaceChildren();
@@ -206,6 +248,7 @@ function renderResults(run: Fight): void {
     const effect = !e || (e.bossDamage === 0 && e.playerDamage === 0) ? "" : e.kind === "hit" ? `you −${e.playerDamage}` : `boss −${e.bossDamage}`;
     const cells: [string, string?][] = [
       [slam.id],
+      [slamDirection(slam) ?? "any"],
       [fmt(slam.start)],
       [row?.j.verdict ?? "—", row ? `v-${row.j.verdict}` : undefined],
       [row && !Number.isNaN(row.j.errorMs) ? row.j.errorMs.toFixed(1) : "—"],
@@ -226,6 +269,19 @@ runtime.on("interrupted", (e) => {
   if (e.paused && fight) notice("Paused: the tab was hidden or audio stopped. Press Stop and start again.");
 });
 $("start").onclick = () => void startFight();
+$("again").onclick = () => void startFight();
+
+// ---------- Setup drawer ----------
+function showPanel(open: boolean): void {
+  $("panel").hidden = !open;
+  $("panel-toggle").setAttribute("aria-expanded", String(open));
+}
+$("panel-toggle").onclick = () => showPanel($("panel").hidden);
+$("panel-close").onclick = () => showPanel(false);
+$("see-results").onclick = () => {
+  showPanel(true);
+  $("results-section").scrollIntoView({ block: "start" });
+};
 $("stop").onclick = () => endFight("stopped");
 
 // ---------- Replay with a hitch ----------
@@ -351,8 +407,8 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (e.repeat) return;
   // Judged from the event's own timestamp, whenever this handler happens to run.
-  runtime.press(e.code, e.timeStamp);
-  pressAt = performance.now();
+  const input = runtime.press(e.code, e.timeStamp);
+  if (input) pressAt = visualSongTime(input.heard, runtime.calibration);
   pressDir = dir;
 });
 
@@ -363,13 +419,24 @@ function frame(): void {
   calTransport.clock.mapper.sample();
   if (fight && f.judgement) {
     const latest = [...f.judgement.added, ...f.judgement.revised].pop();
-    if (latest) feedback = { text: feedbackText(latest), verdict: latest.verdict, at: performance.now() };
+    if (latest) feedback = { text: feedbackText(latest), verdict: latest.verdict, at: f.visual };
+    for (const j of [...f.judgement.added, ...f.judgement.revised]) verdicts.set(j.targetId, j.verdict);
     for (const j of f.judgement.final) applyFinal(fight, j);
     if (f.judgement.final.length) renderResults(fight);
-    if (fight.combat.outcome !== "fighting") endFight("ended");
+    if (fight.combat.outcome === "lost") endFight("ended");
   }
-  const prompt = fight ? null : encounter ? "Press Start fight, then parry each attack with the arrow key it comes from" : null;
-  drawArena($<HTMLCanvasElement>("arena"), { t: f.visual, timeline, combat, feedback, pressAt, pressDir, now: performance.now(), prompt });
+  drawArena($<HTMLCanvasElement>("arena"), {
+    t: f.visual,
+    timeline,
+    grid: encounter?.compiled.grid ?? null,
+    combat,
+    verdicts,
+    feedback,
+    pressAt,
+    pressDir,
+    reducedMotion: reducedMotion.matches,
+    outro: outro ? { kind: outro.kind, progress: outroProgress(outro.startMs, performance.now()) } : null,
+  });
   requestAnimationFrame(frame);
 }
 
