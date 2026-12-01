@@ -1,13 +1,13 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { Score } from "@skeleton-crew/game";
 import type { Direction } from "./game.ts";
-import { attacksAt, beatPulse, damageTaken, shards, type Attack } from "./visuals.ts";
+import { attacksAt, beatPulse, countdownAt, countdownTimes, damageChips, damageCounter, FIGHT_HOLD, healthGhost, punch, shards, songProgress, type Attack, type Hit } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
   t: number;
   timeline: CueTimeline | null;
-  grid: Pick<BeatGrid, "beatAt"> | null;
+  grid: Pick<BeatGrid, "beatAt" | "timeAt"> | null;
   combat: Score | null;
   /** Latest verdict for each slam so far, by slam id, to draw parries and hits. */
   verdicts: ReadonlyMap<string, Verdict>;
@@ -17,6 +17,16 @@ export interface ArenaView {
   pressAt: number;
   pressDir: Direction | null;
   reducedMotion: boolean;
+  /** Damage dealt to the boss, each stamped with the visual song time it landed. */
+  hits: readonly Hit[];
+  /** Hits on the player, each with the visual song time and the health after it. */
+  playerHits: readonly { at: number; hp: number }[];
+  /** Visual song time of the last combo increment. */
+  comboAt: number;
+  /** Visual song time of the first warning, for the countdown; null outside a fight. */
+  go: number | null;
+  /** Where the fight starts and the song ends, for the progress line; null outside a fight. */
+  span: { start: number; end: number } | null;
   /** The end-of-fight animation: the boss dying (won) or the player shattering (lost), 0 to 1. */
   outro?: { kind: "won" | "lost"; progress: number } | null;
 }
@@ -29,6 +39,7 @@ const PURPLE = "#8f45ff";
 const PURPLE_HI = "#c3a0ff";
 const ORANGE = "#ff8a1f";
 const BONE = "#f3ecff";
+const MUTE = "#b1a3cc";
 const VERDICT_INK: Record<Verdict, string> = { "on-time": ORANGE, early: BONE, late: BONE, miss: PURPLE_HI };
 const DISPLAY = "Unbounded, system-ui, sans-serif";
 const MONO = "'Martian Mono', ui-monospace, monospace";
@@ -258,25 +269,6 @@ function drawBoss(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, attack
   g.fill();
 }
 
-function hairline(g: CanvasRenderingContext2D, G: Geometry, y: number, frac: number, color: string, label: string, value: string, labelAbove: boolean): void {
-  const pad = 28 * G.s;
-  const thick = Math.max(3, 4 * G.s);
-  const w = G.w - pad * 2;
-  g.fillStyle = alpha(color, 0.2);
-  g.fillRect(pad, y, w, thick);
-  g.fillStyle = color;
-  g.fillRect(pad, y, w * Math.max(0, Math.min(1, frac)), thick);
-  const ty = labelAbove ? y - 10 * G.s : y + thick + 22 * G.s;
-  g.fillStyle = BONE;
-  g.font = `700 ${12 * G.s}px ${DISPLAY}`;
-  g.textAlign = "left";
-  g.fillText(label, pad, ty);
-  g.font = `500 ${12 * G.s}px ${MONO}`;
-  g.textAlign = "right";
-  g.fillText(value, pad + w, ty);
-  g.textAlign = "left";
-}
-
 /** Draw the arena. Every shape is a function of song time, the cues, and the verdicts so far. */
 export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const { g, w, h } = fit(canvas);
@@ -339,41 +331,262 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
 
   drawHud(g, G, v);
 
-  if (v.feedback && v.t >= v.feedback.at && v.t - v.feedback.at < 0.8) {
-    const age = (v.t - v.feedback.at) / 0.8;
-    const [, word = v.feedback.text, ms = ""] = /^(.*?)\s*([+−-]\d+ ms)?$/.exec(v.feedback.text) ?? [];
-    const lift = v.reducedMotion ? 0 : easeOut(age) * 14 * s;
-    g.globalAlpha = 1 - age ** 2;
-    // On the diagonal below right of the player, where no lane runs.
-    const fx = G.px + G.lane / 2 + 22 * s;
-    const fy = G.py + G.lane / 2 + 44 * s;
-    g.fillStyle = VERDICT_INK[v.feedback.verdict];
-    g.font = `800 ${30 * s}px ${DISPLAY}`;
-    g.fillText(word, fx, fy - lift);
-    if (ms) {
-      g.fillStyle = BONE;
-      g.font = `500 ${13 * s}px ${MONO}`;
-      g.fillText(ms, fx + 2 * s, fy + 24 * s - lift);
-    }
-    g.globalAlpha = 1;
-    g.textAlign = "left";
-  }
+  drawFeedback(g, G, v);
 }
 
-function drawHud(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
-  const { s, h } = G;
-  if (v.combat) {
-    const c = v.combat;
-    // The damage the boss has taken, large, beside the boss.
-    const x = G.bx + G.br + 36 * s;
-    g.textAlign = "left";
-    g.textBaseline = "alphabetic";
-    g.fillStyle = BONE;
-    g.font = `700 ${12 * s}px ${DISPLAY}`;
-    g.fillText("DAMAGE TAKEN", x, G.by - 30 * s);
-    g.fillStyle = PURPLE_HI;
-    g.font = `800 ${64 * s}px ${DISPLAY}`;
-    g.fillText(String(Math.round(damageTaken(c))), x, G.by + 30 * s);
-    hairline(g, G, h - 44 * s, c.player!.hp / c.player!.max, ORANGE, "YOU", `${c.combo > 1 ? `×${c.combo}   ` : ""}${Math.ceil(c.player!.hp)}`, false);
+// ---------- HUD ----------
+// Every number and motion here is a function of v.t and events stamped in the same visual song time.
+
+/** A solid colour between two hex colours, `k` of the way from `a` to `b`. */
+function mix(a: string, b: string, k: number): string {
+  const q = Math.max(0, Math.min(1, k));
+  const ch = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  const c = [0, 1, 2].map((i) => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * q));
+  return `rgb(${c[0]} ${c[1]} ${c[2]})`;
+}
+
+/** Fill text with every digit in a cell as wide as "0", so a changing number never jitters. Returns the width drawn. */
+function fillTabular(g: CanvasRenderingContext2D, text: string, x: number, y: number): number {
+  const cell = g.measureText("0").width;
+  const align = g.textAlign;
+  g.textAlign = "center";
+  let cx = x;
+  for (const ch of text) {
+    const wide = /\d/.test(ch) ? cell : g.measureText(ch).width;
+    g.fillText(ch, cx + wide / 2, y);
+    cx += wide;
   }
+  g.textAlign = align;
+  return cx - x;
+}
+
+/** A small text size scaled with the arena, but never below three quarters of its design size, so it stays readable on phones. */
+const small = (n: number, s: number) => Math.max(n * s, n * 0.75);
+
+const clock = (t: number) => {
+  const sec = Math.max(0, Math.floor(t));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+};
+
+function drawHud(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  g.save();
+  g.textBaseline = "alphabetic";
+  g.textAlign = "left";
+  drawProgress(g, G, v);
+  drawNameplate(g, G, v);
+  if (v.combat) {
+    // The damage counter belongs to a fight: the title screen shows none.
+    if (v.span) drawDamage(g, G, v);
+    drawPlayerBar(g, G, v);
+    if (!v.outro && v.span) drawCombo(g, G, v);
+  }
+  if (!v.outro) drawCountdown(g, G, v);
+  g.restore();
+}
+
+/** A purple hairline across the very top: the song so far. */
+function drawProgress(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  if (!v.span) return;
+  const thick = Math.max(2, 3 * G.s);
+  g.fillStyle = alpha(PURPLE, 0.2);
+  g.fillRect(0, 0, G.w, thick);
+  g.fillStyle = PURPLE;
+  g.fillRect(0, 0, G.w * songProgress(v.t, v.span.start, v.span.end), thick);
+}
+
+/** "THE DRUM LICH" top centre with a short purple bar under it, and the song clock during a fight. */
+function drawNameplate(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  const { s } = G;
+  const y = 40 * s;
+  g.textAlign = "center";
+  g.fillStyle = BONE;
+  g.font = `800 ${small(14, s)}px ${DISPLAY}`;
+  g.letterSpacing = `${(small(14, s) * 0.08).toFixed(2)}px`;
+  g.fillText("THE DRUM LICH", G.w / 2, y);
+  g.letterSpacing = "0px";
+  g.fillStyle = PURPLE;
+  g.fillRect(G.w / 2 - 18 * s, y + 9 * s, 36 * s, 3 * s);
+  if (v.span) {
+    g.fillStyle = MUTE;
+    g.font = `500 ${small(10, s)}px ${MONO}`;
+    g.fillText(`${clock(v.t - v.span.start)} / ${clock(v.span.end - v.span.start)}`, G.w / 2, y + 30 * s);
+  }
+  g.textAlign = "left";
+}
+
+/**
+ * The damage the boss has taken, beside it: quiet at rest, it pops large and orange on each hit,
+ * then fades slowly back. "+N" chips rise from the boss's lower edge where the bolt lands.
+ */
+function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  const { s, bx, by, br } = G;
+  const c = damageCounter(v.hits, v.t);
+  const scale = v.reducedMotion ? Math.min(c.scale, 1.1) : c.scale;
+  // Right of the orbiting satellites.
+  const x = bx + br * 1.95 + 24 * s;
+  let size = 72 * s;
+  // On a narrow screen, shrink the total so it fits (with room for most of its punch).
+  g.font = `800 ${size}px ${DISPLAY}`;
+  const room = (G.w - x - 12 * s) / 1.2;
+  const need = g.measureText("0").width * Math.max(3, String(Math.round(c.value)).length);
+  if (need > room) size *= room / need;
+  g.globalAlpha = c.alpha;
+  g.fillStyle = MUTE;
+  g.font = `700 ${small(11, s)}px ${DISPLAY}`;
+  g.letterSpacing = `${(small(11, s) * 0.08).toFixed(2)}px`;
+  // Above the number's cap height even at the top of its punch.
+  g.fillText("DMG", x + 2 * s, by - size * 0.36 * 1.45 - 8 * s);
+  g.letterSpacing = "0px";
+  g.save();
+  g.translate(x, by);
+  g.scale(scale, scale);
+  g.fillStyle = mix(BONE, ORANGE, c.flash);
+  g.font = `800 ${size}px ${DISPLAY}`;
+  // Cap height is about 0.72 em: this baseline centres the digits on the boss.
+  fillTabular(g, String(Math.round(c.value)), 0, size * 0.36);
+  g.restore();
+  g.globalAlpha = 1;
+
+  const chips = damageChips(v.hits, v.t);
+  const first = v.hits.filter((h) => h.at <= v.t).length - chips.length;
+  g.font = `800 ${24 * s}px ${DISPLAY}`;
+  g.fillStyle = ORANGE;
+  chips.forEach((chip, i) => {
+    const side = (first + i) % 2 ? 1 : 0;
+    // Just outside the boss's lower-right spikes, clear of its body.
+    const cx = bx + br * 1.12 + side * 50 * s;
+    const cy = by + br * 1.25 - chip.rise * 60 * s + side * 14 * s;
+    const k = v.reducedMotion ? Math.min(chip.scale, 1.1) : chip.scale;
+    g.save();
+    g.globalAlpha = chip.alpha;
+    g.translate(cx, cy);
+    g.scale(k, k);
+    g.fillText(`+${Math.round(chip.amount)}`, 0, 0);
+    g.restore();
+  });
+  g.globalAlpha = 1;
+}
+
+/** Your health along the bottom: orange health, a bone ghost of what you just lost, blinking on the beat when low. */
+function drawPlayerBar(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  const { s } = G;
+  const p = v.combat!.player;
+  if (!p) return;
+  // Song time freezes when the fight ends, so the ghost is dropped then instead of hanging mid-drain.
+  const bar = healthGhost(p.max, v.playerHits, v.t);
+  const hp = bar.hp;
+  const ghost = v.outro ? hp : bar.ghost;
+  const pad = 28 * s;
+  const thick = 8 * s;
+  const y = G.h - 46 * s;
+  const w = G.w - pad * 2;
+  const frac = (x: number) => Math.max(0, Math.min(1, x / p.max));
+  const low = hp > 0 && hp <= p.max * 0.25;
+  const beat = v.grid ? v.grid.beatAt(v.t) : v.t * 2;
+  const blink = low && beat - Math.floor(beat) >= 0.5 ? 0.45 : 1;
+
+  g.fillStyle = alpha(ORANGE, 0.2);
+  g.fillRect(pad, y, w, thick);
+  g.globalAlpha = blink;
+  g.fillStyle = BONE;
+  g.fillRect(pad + w * frac(hp), y, w * (frac(ghost) - frac(hp)), thick);
+  g.fillStyle = ORANGE;
+  g.fillRect(pad, y, w * frac(hp), thick);
+  g.globalAlpha = 1;
+
+  const ty = y - 12 * s;
+  g.fillStyle = BONE;
+  g.font = `700 ${small(12, s)}px ${DISPLAY}`;
+  g.letterSpacing = `${(small(12, s) * 0.08).toFixed(2)}px`;
+  g.fillText("YOU", pad, ty);
+  g.letterSpacing = "0px";
+  g.fillStyle = low ? ORANGE : BONE;
+  g.font = `500 ${small(13, s)}px ${MONO}`;
+  g.textAlign = "right";
+  g.fillText(`${Math.ceil(hp)} / ${p.max}`, pad + w, ty);
+  g.textAlign = "left";
+}
+
+/** Combo milestones that flash the number bone. */
+const MILESTONE = (n: number) => n === 25 || (n > 0 && n % 50 === 0);
+
+/** "×12" above-left of the player, punching on every increment. */
+function drawCombo(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  const combo = v.combat!.combo;
+  if (combo < 2) return;
+  const { s } = G;
+  const age = v.t - v.comboAt;
+  const k = Math.min(punch(age, 1.35, 0.12), v.reducedMotion ? 1.1 : Infinity);
+  // On the diagonal above-left of the player, where no lane runs.
+  const x = G.px - G.lane / 2 - 24 * s;
+  const y = G.py - G.lane / 2 - 44 * s;
+  g.save();
+  g.translate(x, y);
+  g.scale(k, k);
+  g.textAlign = "right";
+  g.fillStyle = MILESTONE(combo) && age >= 0 && age < 0.2 ? BONE : ORANGE;
+  g.font = `800 ${34 * s}px ${DISPLAY}`;
+  g.fillText(`×${combo}`, 0, 0);
+  g.restore();
+  g.textAlign = "right";
+  g.fillStyle = MUTE;
+  g.font = `700 ${small(10, s)}px ${DISPLAY}`;
+  g.letterSpacing = `${(small(10, s) * 0.1).toFixed(2)}px`;
+  g.fillText("COMBO", x, y + 16 * s);
+  g.letterSpacing = "0px";
+  g.textAlign = "left";
+}
+
+/** 3, 2, 1 on the beats before the first warning, then FIGHT as it starts, between the boss and you. */
+function drawCountdown(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  if (v.go === null) return;
+  const c = countdownAt(v.grid, v.go, v.t);
+  if (!c) return;
+  const times = countdownTimes(v.grid, v.go);
+  const i = ["3", "2", "1", "FIGHT"].indexOf(c.label);
+  const life = c.label === "FIGHT" ? FIGHT_HOLD : times[i + 1]! - times[i]!;
+  const q = c.age / life;
+  const k = punch(c.age, v.reducedMotion ? 1.1 : 1.6, 0.18);
+  g.save();
+  g.globalAlpha = q > 0.7 ? Math.max(0, 1 - (q - 0.7) / 0.3) : 1;
+  g.translate(G.w / 2, (G.by + G.br + G.py - G.half) / 2);
+  g.scale(k, k);
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillStyle = c.label === "FIGHT" ? ORANGE : BONE;
+  g.font = `800 ${120 * G.s}px ${DISPLAY}`;
+  g.letterSpacing = `${(-0.03 * 120 * G.s).toFixed(2)}px`;
+  g.fillText(c.label, 0, 0);
+  g.restore();
+}
+
+/** ON TIME / EARLY / LATE / MISS below-right of the player: pops in, rises a little, fades. */
+function drawFeedback(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+  if (!v.feedback || v.t < v.feedback.at || v.t - v.feedback.at >= 0.8) return;
+  const { s } = G;
+  const sec = v.t - v.feedback.at;
+  const age = sec / 0.8;
+  const [, word = v.feedback.text, ms = ""] = /^(.*?)\s*([+−-]\d+ ms)?$/.exec(v.feedback.text) ?? [];
+  const lift = v.reducedMotion ? 0 : easeOut(age) * 14 * s;
+  const k = punch(sec, v.reducedMotion ? 1.1 : 1.4, 0.12);
+  // On the diagonal below right of the player, where no lane runs.
+  const fx = G.px + G.lane / 2 + 22 * s;
+  const fy = G.py + G.lane / 2 + 44 * s;
+  g.save();
+  g.globalAlpha = 1 - age ** 2;
+  g.textAlign = "left";
+  g.textBaseline = "alphabetic";
+  g.save();
+  g.translate(fx, fy - lift);
+  g.scale(k, k);
+  g.fillStyle = VERDICT_INK[v.feedback.verdict];
+  g.font = `800 ${30 * s}px ${DISPLAY}`;
+  g.fillText(word, 0, 0);
+  g.restore();
+  if (ms) {
+    g.fillStyle = BONE;
+    g.font = `500 ${small(13, s)}px ${MONO}`;
+    g.fillText(ms, fx + 2 * s, fy + 24 * s - lift);
+  }
+  g.restore();
 }
