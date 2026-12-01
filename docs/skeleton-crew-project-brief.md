@@ -10,8 +10,9 @@ The project starts with a frustration familiar to rhythm-game players. A hit can
 | --- | --- |
 | `packages/engine` | The behaviours in the table below. |
 | `packages/editor` | Chart authoring with no UI: an app plugin that registers its cue kinds and says which cues one hit becomes; snapping a time to an onset or beat subdivision; recording taps and holds while the song plays; marker audition clicks; chart import, repair, recording checks and export. |
+| `packages/game` | Game settings: lanes and key mapping, note types (taps, holds, windups), grade windows, points or health scoring, ranks and auto-charting. `defineGame` turns them into cue kinds, the editor plugin and scoring. |
 
-An app is a cue-kind plugin plus its own rules and screens. The editor never names an app's cue kinds.
+The engine also runs the player's calibration (`Calibrator`, with the tap test) and each scored run (`PlaySession`), and the editor runs authoring takes (`AuthoringSession`). An app is its settings file plus its screens; neither package names an app's cue kinds.
 
 ## The two apps
 

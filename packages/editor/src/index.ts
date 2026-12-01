@@ -3,4 +3,5 @@
 export type { EditorPlugin, Hit } from "./plugin.ts";
 export { beatIndex, nextCueId, placeHit, removeCue, snapCue, snapTime, type SnapOptions, type Snapped } from "./edits.ts";
 export { recordTaps, TapRecorder, type RecordOptions, type Tap } from "./record.ts";
-export { analyzeTrack, auditionCues, compileFor, exportChart, importChart, newChart, openTrack, type Track } from "./io.ts";
+export { analyzeTrack, auditionCues, compileFor, exportChart, fetchTrack, importChart, newChart, openTrack, trackFor, type Track } from "./io.ts";
+export { AuthoringSession, type AuthoringOptions, type TakeRuntime } from "./session.ts";

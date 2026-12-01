@@ -1,6 +1,5 @@
 import type { CueTimeline } from "@skeleton-crew/engine";
-import { LANE_LABELS, LANES } from "./lanes.ts";
-import type { Grade } from "./score.ts";
+import { NIGHT_LANES } from "./game.ts";
 import { notesAt } from "./visuals.ts";
 
 export interface StageState {
@@ -17,6 +16,10 @@ export interface StageState {
   flash: { grade: Grade; at: number } | null;
   combo: number;
 }
+
+const LANES = NIGHT_LANES.settings.lanes.map((l) => l.id);
+const LANE_LABELS = NIGHT_LANES.settings.lanes.map((l) => l.label ?? l.id);
+export type Grade = "perfect" | "great" | "good" | "bad" | "miss";
 
 const COLORS = { bg: "#0b0a1f", lane: "#18163a", edge: "#3b3780", line: "#ff4fa3", tap: "#f6f4ff", hold: "#4fe3ff", key: "#ff4fa3", mute: "#9b97cc" };
 const GRADE_COLOR: Record<Grade, string> = { perfect: "#ffe14f", great: "#ff4fa3", good: "#4fe3ff", bad: "#9b97cc", miss: "#5c5891" };
@@ -69,7 +72,7 @@ export function drawStage(canvas: HTMLCanvasElement, s: StageState): void {
   if (s.timeline) {
     for (const n of notesAt(s.timeline, s.t, s.ahead)) {
       if (s.cleared.has(n.id) && !n.hold) continue;
-      const i = LANES.indexOf(n.lane as (typeof LANES)[number]);
+      const i = LANES.indexOf(n.lane);
       if (i < 0) continue;
       const yh = y(n.head);
       if (n.hold) {
