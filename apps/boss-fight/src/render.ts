@@ -1,7 +1,7 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { Score } from "@skeleton-crew/game";
 import type { Direction } from "./game.ts";
-import { attacksAt, beatPulse, shards, type Attack } from "./visuals.ts";
+import { attacksAt, beatPulse, damageTaken, shards, type Attack } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -364,9 +364,16 @@ function drawHud(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
   const { s, h } = G;
   if (v.combat) {
     const c = v.combat;
-    // During the boss's death its bar drains to empty.
-    const drain = v.outro?.kind === "won" ? 1 - easeOut(Math.min(1, v.outro.progress / 0.5)) : 1;
-    hairline(g, G, 40 * s, (c.foe!.hp / Math.max(1, c.foe!.max)) * drain, PURPLE, "DRUM LICH", `${Math.ceil(c.foe!.hp * drain)}`, true);
+    // The damage the boss has taken, large, beside the boss.
+    const x = G.bx + G.br + 36 * s;
+    g.textAlign = "left";
+    g.textBaseline = "alphabetic";
+    g.fillStyle = BONE;
+    g.font = `700 ${12 * s}px ${DISPLAY}`;
+    g.fillText("DAMAGE TAKEN", x, G.by - 30 * s);
+    g.fillStyle = PURPLE_HI;
+    g.font = `800 ${64 * s}px ${DISPLAY}`;
+    g.fillText(String(Math.round(damageTaken(c))), x, G.by + 30 * s);
     hairline(g, G, h - 44 * s, c.player!.hp / c.player!.max, ORANGE, "YOU", `${c.combo > 1 ? `×${c.combo}   ` : ""}${Math.ceil(c.player!.hp)}`, false);
   }
 }

@@ -1,4 +1,5 @@
 import type { BeatGrid, CompiledCue, CueTimeline } from "@skeleton-crew/engine";
+import type { Score } from "@skeleton-crew/game";
 import { DIRECTIONS, type Direction } from "./game.ts";
 
 /** The side a slam comes from, or null for a slam any key parries. */
@@ -110,4 +111,21 @@ export function shards(seed: number): Shard[] {
     }
   }
   return out;
+}
+
+/** Damage the boss has taken so far. */
+export function damageTaken(score: Score): number {
+  return score.foe ? score.foe.max - score.foe.hp : 0;
+}
+
+/** Letter grades by share of the most damage the boss could take, highest first. Any win earns at least C+. */
+const GRADES: readonly [letter: string, share: number][] = [
+  ["S", 0.95], ["A+", 0.9], ["A", 0.85], ["A-", 0.8], ["B+", 0.75], ["B", 0.7], ["B-", 0.65], ["C+", 0],
+];
+
+/** The letter for a won fight, or null if the player fell or the fight is not over. */
+export function fightGrade(score: Score): string | null {
+  if (score.outcome !== "won" || !score.foe) return null;
+  const share = damageTaken(score) / Math.max(1, score.foe.max);
+  return GRADES.find(([, min]) => share >= min)![0];
 }
