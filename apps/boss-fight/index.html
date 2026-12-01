@@ -48,20 +48,19 @@
       <p class="kb-note">The fight needs a keyboard: arrow keys or W, A, S, D.</p>
       <button id="start" class="go big" disabled aria-keyshortcuts="Enter">Start fight <kbd class="hint" aria-hidden="true">Enter</kbd></button>
       <footer class="foot">
-        <p id="chart-info" class="fine"></p>
         <p id="status" class="fine"></p>
       </footer>
     </section>
 
-    <section id="end-card" class="stage-card end-card" hidden aria-live="polite" aria-labelledby="banner">
+    <section id="end-card" class="stage-card end-card" hidden aria-labelledby="banner">
       <div class="banner">
         <h2 id="banner" class="banner-word"></h2>
         <p id="outcome" class="outcome-line"></p>
       </div>
       <div class="result">
-        <p id="grade" class="grade" hidden aria-label="Grade"></p>
+        <p id="grade" class="grade" hidden></p>
         <div class="dealt">
-          <p class="dealt-num"><span id="dealt">0</span><span class="dealt-of"> / <span id="dealt-max">0</span></span><span class="dealt-unit">DMG</span></p>
+          <p class="dealt-num" aria-hidden="true"><span id="dealt">0</span><span class="dealt-of"> / <span id="dealt-max">0</span></span><span class="dealt-unit">DMG</span></p>
           <p id="dealt-share" class="dealt-share"></p>
         </div>
       </div>
@@ -71,6 +70,8 @@
         <button id="see-results" class="ghost">Every attack</button>
       </div>
     </section>
+
+    <p id="end-announce" class="sr-only" aria-live="polite"></p>
 
     <div id="notice" class="notice" role="status" hidden></div>
 
@@ -116,6 +117,7 @@
           <label class="file">Load a chart <input id="chart-file" type="file" accept="application/json,.json" /></label>
           <button id="chart-default" disabled>Use bundled encounter</button>
         </div>
+        <p id="chart-info" class="fine"></p>
       </section>
 
       <section id="results-section">
