@@ -59,6 +59,26 @@ export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 export const easeOut = (p: number) => 1 - (1 - p) * (1 - p);
 
 const SPARKS = [-1.1, -0.45, 0.45, 1.1];
+const FLARE_STEPS = 256;
+const flares = new Map<string, HTMLCanvasElement>();
+
+/** A burst's vertical flare in one colour, 0.7 alpha at the bottom fading to 0 at the top, drawn once.
+ *  A frame stretches it to the flare's size and fades it with globalAlpha. */
+function flareSprite(color: string): HTMLCanvasElement {
+  let strip = flares.get(color);
+  if (strip) return strip;
+  strip = document.createElement("canvas");
+  strip.width = 1;
+  strip.height = FLARE_STEPS;
+  const c = strip.getContext("2d")!;
+  const grad = c.createLinearGradient(0, FLARE_STEPS, 0, 0);
+  grad.addColorStop(0, rgba(color, 0.7));
+  grad.addColorStop(1, rgba(color, 0));
+  c.fillStyle = grad;
+  c.fillRect(0, 0, 1, FLARE_STEPS);
+  flares.set(color, strip);
+  return strip;
+}
 
 export function drawBursts(c: CanvasRenderingContext2D, g: Geometry, s: StageState): void {
   const bursts = burstsAt(s.hits, s.t);
@@ -84,11 +104,9 @@ export function drawBursts(c: CanvasRenderingContext2D, g: Geometry, s: StageSta
     // Short vertical flare.
     const fh = g.u * 0.17 * (1 - 0.35 * p) * big;
     const fw = lw * 0.75 * (1 - 0.6 * p);
-    const flare = c.createLinearGradient(0, g.judge, 0, g.judge - fh);
-    flare.addColorStop(0, rgba(color, 0.7 * fade));
-    flare.addColorStop(1, rgba(color, 0));
-    c.fillStyle = flare;
-    c.fillRect(cx - fw / 2, g.judge - fh, fw, fh);
+    c.globalAlpha = fade;
+    c.drawImage(flareSprite(color), cx - fw / 2, g.judge - fh, fw, fh);
+    c.globalAlpha = 1;
     // Four sparks flying up and out.
     c.fillStyle = rgba(color, fade);
     const size = 2 + 3 * fade;
@@ -101,6 +119,9 @@ export function drawBursts(c: CanvasRenderingContext2D, g: Geometry, s: StageSta
   }
   c.globalCompositeOperation = "source-over";
 }
+
+const CAP_EDGE = rgba(PALETTE.bone, 0.6);
+const CAP_FACE = rgba(PALETTE.bone, 0.08);
 
 export function drawReceptors(c: CanvasRenderingContext2D, g: Geometry, s: StageState): void {
   const y0 = g.judge + g.u * 0.018;
@@ -117,11 +138,11 @@ export function drawReceptors(c: CanvasRenderingContext2D, g: Geometry, s: Stage
     c.fillStyle = down ? PALETTE.pink : PALETTE.laneAlt;
     c.fill();
     c.lineWidth = 1;
-    c.strokeStyle = down ? rgba(PALETTE.bone, 0.6) : PALETTE.divider;
+    c.strokeStyle = down ? CAP_EDGE : PALETTE.divider;
     c.stroke();
     if (!down) {
       // A lit top edge reads as the face of a key.
-      c.fillStyle = rgba(PALETTE.bone, 0.08);
+      c.fillStyle = CAP_FACE;
       c.fillRect(x + 3, y + 2, cw - 6, 2);
     }
     const ink = down ? "#2a0018" : i === CENTRE ? PALETTE.gold : PALETTE.bone;
@@ -151,17 +172,19 @@ export function drawReceptors(c: CanvasRenderingContext2D, g: Geometry, s: Stage
   c.textBaseline = "alphabetic";
 }
 
+/** The hit-error bar's window bands, widest first: BAD, GOOD, GREAT, PERFECT. */
+const BANDS: readonly (readonly [number, string])[] = [
+  [LIMIT_MS, rgba(PALETTE.bad, 0.35)],
+  [WINDOWS[2]!, rgba(PALETTE.cyan, 0.55)],
+  [WINDOWS[1]!, rgba(PALETTE.pink, 0.7)],
+  [WINDOWS[0]!, rgba(PALETTE.gold, 0.9)],
+];
+
 export function drawErrorBar(c: CanvasRenderingContext2D, g: Geometry, s: StageState): void {
   const cx = g.w / 2;
   const yy = g.judge + g.u * 0.118;
   const half = g.u * (120 / 900);
-  const bands: [number, string][] = [
-    [LIMIT_MS, rgba(PALETTE.bad, 0.35)],
-    [WINDOWS[2]!, rgba(PALETTE.cyan, 0.55)],
-    [WINDOWS[1]!, rgba(PALETTE.pink, 0.7)],
-    [WINDOWS[0]!, rgba(PALETTE.gold, 0.9)],
-  ];
-  for (const [ms, color] of bands) {
+  for (const [ms, color] of BANDS) {
     const bw = (ms / LIMIT_MS) * half;
     c.fillStyle = color;
     c.fillRect(cx - bw, yy - 2, bw * 2, 4);
@@ -182,11 +205,13 @@ export function drawErrorBar(c: CanvasRenderingContext2D, g: Geometry, s: StageS
   c.textBaseline = "alphabetic";
 }
 
+const OUTLINE = rgba(PALETTE.ground, 0.85);
+
 /** Text drawn with a dark outline under it, so it reads over notes and beams. */
 function outlined(c: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, outline: number): void {
   c.lineJoin = "round";
   c.lineWidth = outline;
-  c.strokeStyle = rgba(PALETTE.ground, 0.85);
+  c.strokeStyle = OUTLINE;
   c.strokeText(text, x, y);
   c.fillStyle = fill;
   c.fillText(text, x, y);

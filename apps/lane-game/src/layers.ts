@@ -1,6 +1,6 @@
-// The Night Lanes stage's palette, perspective geometry and the two static layers (sky and
-// highway). The static layers are drawn once per canvas size into offscreen canvases, so a
-// frame only blits them and spends its time on what moves with the song.
+// The Night Lanes stage's palette, perspective geometry, the two static layers (sky and
+// highway) and the light sprites (moon, key beams). All are drawn once per canvas size into
+// offscreen canvases, so a frame only blits them and spends its time on what moves with the song.
 
 export const PALETTE = {
   ground: "#07061a",
@@ -78,26 +78,95 @@ export function rgba(hex: string, a: number): string {
 
 export interface Layers {
   key: string;
+  /** The geometry these layers were drawn for, reused by every frame at this size. */
+  g: Geometry;
   sky: HTMLCanvasElement;
   highway: HTMLCanvasElement;
+  /** Moon sprites at the resting radius; the beat swell scales and fades them. */
+  halo: Sprite;
+  disc: Sprite;
+  /** The part of the disc that brightens on the beat, drawn on top at the pulse's alpha. */
+  discPulse: Sprite;
+  /** One lit column per lane, at full strength; a frame draws it at the beam's alpha. */
+  beams: Sprite[];
 }
+
+/** An offscreen image and where it sits in CSS pixels (relative to a centre for the moon). */
+export interface Sprite {
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Peak halo alpha (0.07 resting + 0.05 on the beat); the sprite is drawn at this and faded down. */
+export const HALO_PEAK = 0.12;
+/** Beams reach this high up the highway (depth 0..1). */
+export const BEAM_TOP = 0.42;
 
 let cache: Layers | null = null;
 
-/** The sky and highway layers for this size, drawn once and reused until the size changes. */
-export function layers(g: Geometry, dpr: number): Layers {
-  const key = `${g.w}x${g.h}@${dpr}`;
+function sprite(w: number, h: number, dpr: number, draw: (c: CanvasRenderingContext2D) => void, x = 0, y = 0): Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil(w * dpr));
+  canvas.height = Math.max(1, Math.ceil(h * dpr));
+  const c = canvas.getContext("2d")!;
+  c.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
+  draw(c);
+  return { canvas, x, y, w, h };
+}
+
+/** The static layers and sprites for this size, drawn once and reused until the size changes. */
+export function layers(w: number, h: number, dpr: number): Layers {
+  const key = `${w}x${h}@${dpr}`;
   if (cache?.key === key) return cache;
-  const make = (draw: (c: CanvasRenderingContext2D) => void) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(g.w * dpr);
-    canvas.height = Math.round(g.h * dpr);
-    const c = canvas.getContext("2d")!;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    draw(c);
-    return canvas;
+  const g = geometry(w, h);
+  const r = moon(g).r;
+  const R = r * 2.3;
+  const halo = sprite(R * 2, R * 2, dpr, (c) => {
+    const grad = c.createRadialGradient(R, R, r * 0.9, R, R, R);
+    grad.addColorStop(0, rgba(PALETTE.bone, HALO_PEAK));
+    grad.addColorStop(1, rgba(PALETTE.bone, 0));
+    c.fillStyle = grad;
+    c.fillRect(0, 0, R * 2, R * 2);
+  }, -R, -R);
+  // The disc's gradient is 0.2 -> 0.1 at rest plus 0.04 -> 0.03 times the pulse; drawn additively
+  // the two sprites sum to the same light.
+  const disc = (inner: number, outer: number) => sprite(r * 2, r * 2, dpr, (c) => {
+    const grad = c.createRadialGradient(r - r * 0.25, r - r * 0.3, r * 0.1, r, r, r);
+    grad.addColorStop(0, rgba(PALETTE.bone, inner));
+    grad.addColorStop(1, rgba(PALETTE.bone, outer));
+    c.fillStyle = grad;
+    c.beginPath();
+    c.arc(r, r, r, 0, Math.PI * 2);
+    c.fill();
+  }, -r, -r);
+  const yTop = g.y(BEAM_TOP);
+  const beams = Array.from({ length: LANE_COUNT }, (_, i) => {
+    // Off-centre lanes lean in perspective, so the box spans both the top and bottom edges.
+    const x0 = Math.floor(Math.min(g.x(i + 0.04, g.judge), g.x(i + 0.04, yTop)));
+    const x1 = Math.ceil(Math.max(g.x(i + 0.96, g.judge), g.x(i + 0.96, yTop)));
+    const y0 = Math.floor(yTop);
+    const color = i === CENTRE ? PALETTE.gold : PALETTE.pink;
+    return sprite(x1 - x0, g.judge - y0, dpr, (c) => {
+      c.translate(-x0, -y0);
+      const grad = c.createLinearGradient(0, g.judge, 0, yTop);
+      grad.addColorStop(0, rgba(color, 0.55));
+      grad.addColorStop(0.35, rgba(color, 0.18));
+      grad.addColorStop(1, rgba(color, 0));
+      c.fillStyle = grad;
+      quad(c, g, i + 0.04, i + 0.96, yTop, g.judge);
+      c.fill();
+    }, x0, y0);
+  });
+  const full = (draw: (c: CanvasRenderingContext2D) => void) => sprite(w, h, dpr, draw).canvas;
+  cache = {
+    key, g, beams,
+    sky: full((c) => drawSky(c, g)),
+    highway: full((c) => drawHighway(c, g)),
+    halo, disc: disc(0.2, 0.1), discPulse: disc(0.04, 0.03),
   };
-  cache = { key, sky: make((c) => drawSky(c, g)), highway: make((c) => drawHighway(c, g)) };
   return cache;
 }
 

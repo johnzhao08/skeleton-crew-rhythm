@@ -38,9 +38,9 @@ export type Grade = "perfect" | "great" | "good" | "bad" | "miss";
 /** A scale "punch": `peak` at age 0, easing out (monotonically decreasing) to exactly 1 at `settle`; 1 for age < 0 or >= settle. */
 export function punch(age: number, peak = 1.35, settle = 0.12): number {
   if (!(age >= 0) || age >= settle) return 1;
-  // Cubic ease-out with a 2% floor, so it is still above 1 one float step before `settle`.
+  // Cubic ease-out: fast snap down from the peak, gentle landing on 1.
   const rest = 1 - age / settle;
-  return 1 + (peak - 1) * (0.02 + 0.98 * rest * rest * rest);
+  return 1 + (peak - 1) * rest * rest * rest;
 }
 
 /** How long a key beam takes to fade after release, seconds. */
