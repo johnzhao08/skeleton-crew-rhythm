@@ -46,6 +46,19 @@ body {
 a { color: var(--bone); text-decoration-color: var(--purple); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--orange); }
 
+/* Read by screen readers, not drawn. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 #arena { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 
 /* Top bar: the fight's actions, top right, clear of the nameplate. */
@@ -296,6 +309,8 @@ tbody tr:last-child td { border-bottom: 0; }
   .jacket { width: 48px; height: 48px; }
   .end-card { gap: 18px; }
   .banner-word, .end-card[data-outcome="playing"] .banner-word { font-size: 40px; }
+  /* The grade sits above the damage when both do not fit on one line (390 and 360 px phones). */
+  .result { flex-wrap: wrap; gap: 12px 24px; }
   .grade { font-size: 96px; }
   .dealt-num { font-size: 30px; }
   .tally { grid-template-columns: repeat(2, auto); gap: 12px 28px; }

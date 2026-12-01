@@ -375,8 +375,10 @@ function drawHud(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
   drawProgress(g, G, v);
   drawNameplate(g, G, v);
   if (v.combat) {
-    // The damage counter belongs to a fight: the title screen shows none.
-    if (v.span) drawDamage(g, G, v);
+    // The damage counter belongs to a fight: the title screen and a stopped fight's end card show none.
+    // During an outro it fades out over the first half, leaving the result card as the one total.
+    const fade = v.outro ? Math.max(0, 1 - v.outro.progress / 0.5) : 1;
+    if (v.span && fade > 0) drawDamage(g, G, v, fade);
     drawPlayerBar(g, G, v);
     if (!v.outro && v.span) drawCombo(g, G, v);
   }
@@ -407,7 +409,8 @@ function drawNameplate(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): 
   g.fillStyle = PURPLE;
   g.fillRect(G.w / 2 - 18 * s, y + 9 * s, 36 * s, 3 * s);
   if (v.span) {
-    g.fillStyle = MUTE;
+    // Bone, not mute: the up lane runs behind the clock. The HUD is drawn after the lanes, so it sits on top.
+    g.fillStyle = BONE;
     g.font = `500 ${small(10, s)}px ${MONO}`;
     g.fillText(`${clock(v.t - v.span.start)} / ${clock(v.span.end - v.span.start)}`, G.w / 2, y + 30 * s);
   }
@@ -418,7 +421,7 @@ function drawNameplate(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): 
  * The damage the boss has taken, beside it: quiet at rest, it pops large and orange on each hit,
  * then fades slowly back. "+N" chips rise from the boss's lower edge where the bolt lands.
  */
-function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
+function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, fade = 1): void {
   const { s, bx, by, br } = G;
   const c = damageCounter(v.hits, v.t);
   const scale = v.reducedMotion ? Math.min(c.scale, 1.1) : c.scale;
@@ -430,7 +433,7 @@ function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): voi
   const room = (G.w - x - 12 * s) / 1.2;
   const need = g.measureText("0").width * Math.max(3, String(Math.round(c.value)).length);
   if (need > room) size *= room / need;
-  g.globalAlpha = c.alpha;
+  g.globalAlpha = c.alpha * fade;
   g.fillStyle = MUTE;
   g.font = `700 ${small(11, s)}px ${DISPLAY}`;
   g.letterSpacing = `${(small(11, s) * 0.08).toFixed(2)}px`;
@@ -458,7 +461,7 @@ function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): voi
     const cy = by + br * 1.25 - chip.rise * 60 * s + side * 14 * s;
     const k = v.reducedMotion ? Math.min(chip.scale, 1.1) : chip.scale;
     g.save();
-    g.globalAlpha = chip.alpha;
+    g.globalAlpha = chip.alpha * fade;
     g.translate(cx, cy);
     g.scale(k, k);
     g.fillText(`+${Math.round(chip.amount)}`, 0, 0);

@@ -116,6 +116,8 @@ async function beginFight(current: Song): Promise<void> {
   hits = [];
   playerHits = [];
   comboAt = -Infinity;
+  pressAt = -Infinity;
+  pressDir = null;
   span = { start: from, end: songEnd };
   go = firstWarning;
   outro = null;
@@ -124,6 +126,7 @@ async function beginFight(current: Song): Promise<void> {
   $("results").querySelector("tbody")!.replaceChildren();
   $("results-empty").hidden = false;
   $("outcome").textContent = "";
+  $("end-announce").textContent = "";
   showPanel(false);
   $("title-card").hidden = true;
   $("end-card").hidden = true;
@@ -153,6 +156,9 @@ function endFight(reason: "ended" | "stopped"): void {
     for (const j of play.finish()) scoreJudgement(j);
     score = FIGHT.finish(score);
   } else play.stop();
+  // Song time freezes now: a shield raised by the last press would stay up behind the end scene.
+  pressAt = -Infinity;
+  pressDir = null;
   const o = score.outcome;
   const end = $("end-card");
   end.dataset.outcome = o;
@@ -174,12 +180,19 @@ function endFight(reason: "ended" | "stopped"): void {
 function renderGrade(grade: string | null): void {
   const el = $("grade");
   el.hidden = grade === null;
-  el.setAttribute("aria-label", grade ? `Grade ${grade}` : "Grade");
   if (!grade) return el.replaceChildren();
   const mod = grade.slice(1);
+  // Screen readers get "Grade A minus"; the visible letter and superscript stay as drawn.
+  const prefix = document.createElement("span");
+  prefix.className = "sr-only";
+  prefix.textContent = "Grade ";
   const sup = document.createElement("sup");
   sup.textContent = mod === "-" ? "−" : mod;
-  el.replaceChildren(grade[0]!, ...(mod ? [sup] : []));
+  sup.setAttribute("aria-hidden", "true");
+  const spoken = document.createElement("span");
+  spoken.className = "sr-only";
+  spoken.textContent = mod === "-" ? " minus" : " plus";
+  el.replaceChildren(prefix, grade[0]!, ...(mod ? [sup, spoken] : []));
 }
 
 function renderTally(): void {
@@ -214,6 +227,7 @@ function showEnd(): void {
   const max = Math.round(score?.foe?.max ?? 0);
   $("dealt-max").textContent = String(max);
   $("dealt-share").textContent = `${max ? Math.round((dealt / max) * 100) : 0}% of the lich's health`;
+  announceEnd(dealt, max);
   cancelAnimationFrame(countUp);
   const set = (n: number) => ($("dealt").textContent = String(n));
   if (reducedMotion.matches) set(dealt);
@@ -228,6 +242,15 @@ function showEnd(): void {
     countUp = requestAnimationFrame(step);
   }
   button("again").focus({ preventScroll: true });
+}
+
+/** One sentence for screen readers when the end scene shows, with the final damage (the visible number counts up). */
+function announceEnd(dealt: number, max: number): void {
+  const o = score?.outcome;
+  const grade = score ? fightGrade(score) : null;
+  const spokenGrade = grade ? ` Grade ${grade[0]}${grade[1] === "-" ? " minus" : grade[1] === "+" ? " plus" : ""}.` : "";
+  const word = o === "won" ? "Victory." : o === "lost" ? "Defeated." : "Fight stopped.";
+  $("end-announce").textContent = `${word}${spokenGrade} ${dealt} of ${max} damage.`;
 }
 
 function renderResults(): void {
