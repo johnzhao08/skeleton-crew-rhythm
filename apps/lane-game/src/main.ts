@@ -37,6 +37,8 @@ const laneOf = new Map<string, string>();
 
 // Everything the stage draws from, stamped with visual song time.
 let beams: Record<string, Beam> = {};
+const IDLE_BEAMS: Record<string, Beam> = {};
+const NO_HITS: readonly Hit[] = [];
 let hits: Hit[] = [];
 const hitIds = new Set<string>();
 let flash: { grade: Grade; at: number; errorMs: number } | null = null;
@@ -51,6 +53,7 @@ function resetRun(): void {
   hits = [];
   hitIds.clear();
   cleared.clear();
+  pressed.clear();
   flash = null;
   combo = 0;
   comboAt = -Infinity;
@@ -66,7 +69,8 @@ function show(screen: Screen): void {
   $("hud").hidden = $("progress").hidden = screen !== "play";
   $("result").hidden = screen !== "results";
   button("stop").hidden = screen !== "play";
-  button("panel-toggle").hidden = screen === "play";
+  // Results has its own Setup button, so the corner one only shows on the title.
+  button("panel-toggle").hidden = screen !== "title";
   button("record").disabled = screen === "play";
   if (screen === "play") setPanel(false);
 }
@@ -151,16 +155,25 @@ function end(reason: "ended" | "stopped"): void {
   else play.stop();
   const s = (score = GAME.finish(score));
   go = null;
+  settleKeys();
   showResults(s, reason);
+}
+
+/** Keys still down when a run ends: caps come up and every beam counts as released at the end time. */
+function settleKeys(): void {
+  pressed.clear();
+  const at = visualSongTime(runtime.clock.heardAt(performance.now()), runtime.calibration);
+  for (const beam of Object.values(beams)) if (beam.downAt !== null && (beam.upAt === null || beam.upAt < beam.downAt)) beam.upAt = at;
 }
 
 function showResults(s: Score, reason: "ended" | "stopped"): void {
   const r = GAME.rank(s);
   const ended = reason === "ended";
   const rank = $("rank");
-  rank.textContent = ended ? r.letter : "—";
+  // A stopped run has no rank: the word itself is the mark.
+  rank.textContent = ended ? r.letter : "Stopped";
   rank.dataset.rank = ended ? r.letter : "stopped";
-  $("rank-label").textContent = ended ? "Rank" : "Stopped";
+  $("rank-label").hidden = !ended;
   $("res-acc").textContent = accuracyText(liveShare(s));
   $("res-combo").textContent = String(s.maxCombo);
   const total = ended ? Math.max(1, s.notes) : Math.max(1, s.scored.length);
@@ -234,6 +247,7 @@ async function startTake(): Promise<void> {
 
 function finishTake(): void {
   const ids = author.finishTake();
+  pressed.clear();
   show("title");
   setPanel(true);
   showDraft(`Take added ${ids.length} notes.`);
@@ -312,9 +326,16 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT") return;
   if ((e.code === "Enter" || e.code === "NumpadEnter") && type === "down" && !e.repeat) {
-    // A focused button handles Enter itself; anywhere else Enter plays from the title or retries from the results.
-    if (target.closest("button, a, #panel")) return;
+    // A focused button or link handles Enter itself; anywhere else, with Setup closed, Enter plays
+    // from the title or retries from the results.
+    if (target.closest("button, a") || !$("panel").hidden) return;
     if (!$("title").hidden || !$("result").hidden) return e.preventDefault(), void start();
+  }
+  // Lane keys are only taken over while they mean something: a run, a take or the tap test.
+  // Anywhere else Space and Enter keep their native job of pressing the focused button.
+  if (!play.active && !author.recording && !calibrator.tapping) {
+    if (type === "up") pressed.delete(play.key(e, type) ?? "");
+    return;
   }
   const lane = play.key(e, type);
   if (!lane) return;
@@ -347,6 +368,7 @@ function renderHud(t: number): void {
   const s = score;
   put("score", scoreDigits(s ? rollingScore(roll.from, roll.to, roll.at, t) : 0));
   put("acc", accuracyText(s ? liveShare(s) : 1));
+  // A projected rank from accuracy so far, as rhythm games show it; ranking over all notes would read D for most of the song.
   put("live-rank", s && s.scored.length ? GAME.rank({ ...s, notes: s.scored.length }).letter : "");
   put("clock", `${clockText(Math.max(0, t))} / ${clockText(duration)}`);
   const p = songProgress(t, 0, duration).toFixed(4);
@@ -387,7 +409,8 @@ function frame(): void {
   if (live) renderHud(t);
   drawStage($<HTMLCanvasElement>("stage"), {
     // Off the play screen the stage is the idle highway: no notes, no feedback left over from the run.
-    t, timeline: live ? timeline : null, ahead: AHEAD, pressed, cleared, beams, hits: live ? hits : [], flash: live ? flash : null,
+    // (The clock stops with the run, so even a beam released at the end time would read as lit.)
+    t, timeline: live ? timeline : null, ahead: AHEAD, pressed, cleared, beams: live ? beams : IDLE_BEAMS, hits: live ? hits : NO_HITS, flash: live ? flash : null,
     combo: live ? combo : 0, comboAt, comboBreak: live ? comboBreak : null,
     grid: song?.compiled.grid ?? null, go: play.active ? go : null, reduced: reducedMotion.matches,
   });

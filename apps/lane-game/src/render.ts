@@ -1,7 +1,7 @@
 // Night Lanes' canvas stage. Everything here is a function of visual song time `t` and of
 // events stamped with it, so a late frame or a seek draws the same picture.
 import type { BeatGrid, CueTimeline } from "@skeleton-crew/engine";
-import { CENTRE, LANE_COUNT, PALETTE, geometry, layers, moon, quad, rgba, type Geometry } from "./layers.ts";
+import { CENTRE, HALO_PEAK, LANE_COUNT, PALETTE, layers, moon, quad, rgba, type Geometry, type Layers, type Sprite } from "./layers.ts";
 import { drawBursts, drawCombo, drawCountdown, drawErrorBar, drawJudgement, drawReceptors, GRADE_COLOR, LANES, clamp01, type StageState } from "./stage-hud.ts";
 import { beamAlpha, notesAt } from "./visuals.ts";
 
@@ -18,18 +18,18 @@ export function drawStage(canvas: HTMLCanvasElement, s: StageState): void {
     canvas.height = Math.round(h * dpr);
   }
   const c = canvas.getContext("2d")!;
-  const g = geometry(w, h);
-  const cached = layers(g, dpr);
+  const cached = layers(w, h, dpr);
+  const g = cached.g;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.drawImage(cached.sky, 0, 0);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawMoon(c, g, s);
+  drawMoon(c, g, cached, s);
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.drawImage(cached.highway, 0, 0);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   drawBeatRings(c, g, s);
-  drawBeams(c, g, s);
+  drawBeams(c, cached, s);
   if (s.timeline) drawNotes(c, g, s, s.timeline);
   drawBursts(c, g, s);
   drawReceptors(c, g, s);
@@ -45,24 +45,27 @@ function sinceBeat(grid: BeatGrid | null, t: number): number {
   return t - grid.timeAt(Math.floor(grid.beatAt(t)));
 }
 
-function drawMoon(c: CanvasRenderingContext2D, g: Geometry, s: StageState): void {
+/** The moon swells and brightens on each beat: its cached sprites drawn scaled and faded. */
+function drawMoon(c: CanvasRenderingContext2D, g: Geometry, cached: Layers, s: StageState): void {
   const m = moon(g);
   const pulse = s.reduced ? 0 : Math.exp(-sinceBeat(s.grid, s.t) * 7);
-  const r = m.r * (1 + 0.035 * pulse);
+  const k = 1 + 0.035 * pulse;
   c.globalCompositeOperation = "lighter";
-  const halo = c.createRadialGradient(m.x, m.y, r * 0.9, m.x, m.y, r * 2.3);
-  halo.addColorStop(0, rgba(PALETTE.bone, 0.07 + 0.05 * pulse));
-  halo.addColorStop(1, rgba(PALETTE.bone, 0));
-  c.fillStyle = halo;
-  c.fillRect(m.x - r * 2.3, m.y - r * 2.3, r * 4.6, r * 4.6);
-  const disc = c.createRadialGradient(m.x - r * 0.25, m.y - r * 0.3, r * 0.1, m.x, m.y, r);
-  disc.addColorStop(0, rgba(PALETTE.bone, 0.2 + 0.04 * pulse));
-  disc.addColorStop(1, rgba(PALETTE.bone, 0.1 + 0.03 * pulse));
-  c.fillStyle = disc;
-  c.beginPath();
-  c.arc(m.x, m.y, r, 0, Math.PI * 2);
-  c.fill();
+  c.globalAlpha = (0.07 + 0.05 * pulse) / HALO_PEAK;
+  blit(c, cached.halo, m.x, m.y, k);
+  c.globalAlpha = 1;
+  blit(c, cached.disc, m.x, m.y, k);
+  if (pulse > 0.002) {
+    c.globalAlpha = pulse;
+    blit(c, cached.discPulse, m.x, m.y, k);
+    c.globalAlpha = 1;
+  }
   c.globalCompositeOperation = "source-over";
+}
+
+/** Draws a centred sprite at (x, y), scaled by k about its centre. */
+function blit(c: CanvasRenderingContext2D, sp: Sprite, x: number, y: number, k: number): void {
+  c.drawImage(sp.canvas, x + sp.x * k, y + sp.y * k, sp.w * k, sp.h * k);
 }
 
 /** Thin lines that ride down the highway on every beat, so the floor scrolls with the music. */
@@ -86,22 +89,19 @@ function drawBeatRings(c: CanvasRenderingContext2D, g: Geometry, s: StageState):
   c.globalCompositeOperation = "source-over";
 }
 
-/** A column of light up each held lane, fading after release. */
-function drawBeams(c: CanvasRenderingContext2D, g: Geometry, s: StageState): void {
-  const yTop = g.y(0.42);
+const UNPRESSED = { downAt: null, upAt: null };
+
+/** A column of light up each held lane, fading after release: the lane's cached column at the beam's alpha. */
+function drawBeams(c: CanvasRenderingContext2D, cached: Layers, s: StageState): void {
   c.globalCompositeOperation = "lighter";
-  LANES.forEach((lane, i) => {
-    const a = beamAlpha(s.beams[lane] ?? { downAt: null, upAt: null }, s.t);
-    if (a <= 0) return;
-    const color = i === CENTRE ? PALETTE.gold : PALETTE.pink;
-    const grad = c.createLinearGradient(0, g.judge, 0, yTop);
-    grad.addColorStop(0, rgba(color, 0.55 * a));
-    grad.addColorStop(0.35, rgba(color, 0.18 * a));
-    grad.addColorStop(1, rgba(color, 0));
-    c.fillStyle = grad;
-    quad(c, g, i + 0.04, i + 0.96, yTop, g.judge);
-    c.fill();
-  });
+  for (let i = 0; i < LANES.length; i++) {
+    const a = beamAlpha(s.beams[LANES[i]!] ?? UNPRESSED, s.t);
+    if (a <= 0) continue;
+    const sp = cached.beams[i]!;
+    c.globalAlpha = a;
+    c.drawImage(sp.canvas, sp.x, sp.y, sp.w, sp.h);
+  }
+  c.globalAlpha = 1;
   c.globalCompositeOperation = "source-over";
 }
 
@@ -127,10 +127,29 @@ function noteHead(c: CanvasRenderingContext2D, g: Geometry, i: number, yy: numbe
   c.globalAlpha = 1;
 }
 
+const PASSES = [true, false] as const;
+const GLOW_STEPS = 256;
+let glowStrip: HTMLCanvasElement | null = null;
+
+/** The held-hold glow: cyan 0.08 at the top (tail) to 0.45 at the bottom (head), drawn once. */
+function holdGlow(): HTMLCanvasElement {
+  if (glowStrip) return glowStrip;
+  glowStrip = document.createElement("canvas");
+  glowStrip.width = 1;
+  glowStrip.height = GLOW_STEPS;
+  const c = glowStrip.getContext("2d")!;
+  const grad = c.createLinearGradient(0, GLOW_STEPS, 0, 0);
+  grad.addColorStop(0, rgba(PALETTE.cyan, 0.45));
+  grad.addColorStop(1, rgba(PALETTE.cyan, 0.08));
+  c.fillStyle = grad;
+  c.fillRect(0, 0, 1, GLOW_STEPS);
+  return glowStrip;
+}
+
 function drawNotes(c: CanvasRenderingContext2D, g: Geometry, s: StageState, timeline: CueTimeline): void {
   const notes = notesAt(timeline, s.t, s.ahead);
   // Holds first, so tap heads always sit on top of hold bodies.
-  for (const pass of [true, false]) {
+  for (const pass of PASSES) {
     for (const n of notes) {
       if (n.hold !== pass) continue;
       if (s.cleared.has(n.id) && !n.hold) continue;
@@ -148,14 +167,15 @@ function drawNotes(c: CanvasRenderingContext2D, g: Geometry, s: StageState, time
         c.fillStyle = rgba(PALETTE.cyan, (held ? 0.42 : 0.22) * a);
         c.fill();
         if (held) {
+          // The glow's cached strip stretched from head to tail, clipped to the body.
+          c.save();
           c.globalCompositeOperation = "lighter";
-          const glow = c.createLinearGradient(0, yh, 0, yt);
-          glow.addColorStop(0, rgba(PALETTE.cyan, 0.45));
-          glow.addColorStop(1, rgba(PALETTE.cyan, 0.08));
-          c.fillStyle = glow;
           quad(c, g, i + 0.18, i + 0.82, yt, yh);
-          c.fill();
-          c.globalCompositeOperation = "source-over";
+          c.clip();
+          const l = Math.min(g.x(i + 0.18, yh), g.x(i + 0.18, yt));
+          const r = Math.max(g.x(i + 0.82, yh), g.x(i + 0.82, yt));
+          c.drawImage(holdGlow(), l, yt, r - l, yh - yt);
+          c.restore();
         }
         c.strokeStyle = rgba(PALETTE.cyan, 0.7 * a);
         c.lineWidth = 1.5;
@@ -180,4 +200,3 @@ function drawNotes(c: CanvasRenderingContext2D, g: Geometry, s: StageState, time
     }
   }
 }
-
