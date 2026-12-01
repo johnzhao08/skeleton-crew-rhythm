@@ -1,5 +1,10 @@
 import type { BeatGrid, CompiledCue, CueTimeline } from "@skeleton-crew/engine";
-import { slamDirection, type Direction } from "./encounter.ts";
+import { DIRECTIONS, type Direction } from "./game.ts";
+
+/** The side a slam comes from, or null for a slam any key parries. */
+export function slamDirection(cue: CompiledCue): Direction | null {
+  return DIRECTIONS.includes(cue.lane as Direction) ? (cue.lane as Direction) : null;
+}
 
 export interface BossPose {
   state: "idle" | "windup" | "strike";

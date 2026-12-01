@@ -1,6 +1,7 @@
-import { compileChart, createChart, CueTimeline, type Marker } from "@skeleton-crew/engine";
+import { placeHit } from "@skeleton-crew/editor";
+import { createChart, CueTimeline, type Chart, type Marker } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
-import { buildEncounter, FIGHT_KINDS, loadEncounter } from "../src/encounter.ts";
+import { FIGHT, type Direction } from "../src/game.ts";
 import { attacksAt, beatPulse, OUTRO_MS, outroProgress, shards } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
@@ -9,9 +10,13 @@ const rec = { name: "t.wav", sha256: "ab", byteLength: 1, duration: 30 };
 const base = () =>
   createChart(rec, { beats: Array.from({ length: 13 }, (_, i) => beat(`b-${i}`, 10 + i * 0.5)), onsets: [onset("o1", 12), onset("o2", 12.5)] });
 
+/** Slams on the given onsets, from the given sides. */
+const withSlams = (chart: Chart, slams: [string, Direction][]) =>
+  slams.reduce((c, [markerId, lane]) => placeHit(c, FIGHT.plugin, { at: { type: "onset", markerId }, lane }).chart, chart);
+
 describe("attacksAt", () => {
   // Two snares one beat apart, each with a two-beat windup, so the windups overlap from 11.5 s to 12 s.
-  const enc = loadEncounter(buildEncounter(base(), [12, 12.5]));
+  const enc = FIGHT.load(withSlams(base(), [["o1", "left"], ["o2", "right"]]));
   const tl = new CueTimeline(enc.compiled.cues);
 
   it("lists every attack winding up at once, in slam order, with its direction and progress", () => {
@@ -40,7 +45,7 @@ describe("attacksAt", () => {
 });
 
 describe("beatPulse", () => {
-  const grid = compileChart(base(), { kinds: FIGHT_KINDS }).grid!;
+  const grid = FIGHT.load(base()).compiled.grid!;
 
   it("is 1 on a beat and decays to 0 before the next one", () => {
     expect(beatPulse(grid, 11)).toBeCloseTo(1, 6);

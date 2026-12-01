@@ -104,3 +104,15 @@ export function auditionCues(markers: readonly Marker[]): CompiledCue[] {
       data: { frequency: m.kind === "beat" ? PITCH.beat : PITCH[m.band ?? "mid"] },
     }));
 }
+
+/** Fetch and open a recording from a URL. */
+export async function fetchTrack(ctx: BaseAudioContext, url: string | URL, name: string): Promise<Track> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${String(url)} returned ${res.status}`);
+  return openTrack(ctx, name, await res.arrayBuffer());
+}
+
+/** The first track whose recording matches the chart's, else `fallback`. */
+export function trackFor(chart: Chart, tracks: readonly (Track | null)[], fallback: Track | null): Track | null {
+  return tracks.find((t) => t && matchRecording(chart.recording, t.recording).ok) ?? fallback;
+}
