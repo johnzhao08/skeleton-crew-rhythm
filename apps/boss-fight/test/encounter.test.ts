@@ -1,5 +1,4 @@
 import { CueTimeline, createChart, describeRecording, type Chart, type Marker } from "@skeleton-crew/engine";
-import { encodeWav, generateDemoTrack } from "@skeleton-crew/engine/fixtures";
 import { describe, expect, it } from "vitest";
 import bundled from "../src/encounter.chart.json" with { type: "json" };
 import { buildEncounter, DEFAULT_SLAM_DAMAGE, loadEncounter, slamDamage } from "../src/encounter.ts";
@@ -95,24 +94,36 @@ describe("bossPose", () => {
   });
 });
 
-describe("bundled encounter chart", () => {
-  const enc = loadEncounter(bundled as Chart);
+/** Node's fs, reached without Node type declarations (the app's tsconfig is browser-only). */
+function readFileSync(path: string): Uint8Array {
+  const proc = (globalThis as { process?: { getBuiltinModule(id: string): unknown } }).process!;
+  return (proc.getBuiltinModule("node:fs") as { readFileSync(path: string): Uint8Array }).readFileSync(path);
+}
 
-  it("is valid and has its first snare slam at 12.384 s with a warning two beats earlier", () => {
+describe("bundled encounter chart", () => {
+  const chart = bundled as Chart;
+  const enc = loadEncounter(chart);
+
+  it("is valid, with every slam on a detected onset and its warning two beats earlier on the beat map", () => {
     expect(enc.ok).toBe(true);
-    expect(enc.slams.length).toBeGreaterThanOrEqual(6);
-    const slam = enc.slams.find((c) => Math.abs(c.start - 12.384) < 0.002)!;
-    expect(slam).toBeDefined();
-    const warning = enc.compiled.cues.find((c) => c.kind === "warning" && Math.abs(c.end - slam.start) < 1e-9)!;
     const grid = enc.compiled.grid!;
-    expect(grid.beatAt(slam.start) - grid.beatAt(warning.start)).toBeCloseTo(2, 6);
+    for (const slam of enc.slams) {
+      const cue = chart.cues.find((c) => c.id === slam.id)!;
+      expect(cue.at.type).toBe("onset");
+      const warning = enc.compiled.cues.find((c) => c.kind === "warning" && Math.abs(c.end - slam.start) < 1e-9)!;
+      expect(grid.beatAt(slam.start) - grid.beatAt(warning.start)).toBeCloseTo(2, 6);
+    }
   });
 
-  it("references the demo track it was authored against", async () => {
-    const demo = generateDemoTrack({ sampleRate: 44100 });
-    const wav = encodeWav(demo.samples, demo.sampleRate);
-    const ref = await describeRecording("demo-percussion.wav", wav, demo.duration);
-    expect((bundled as Chart).recording.sha256).toBe(ref.sha256);
-    expect((bundled as Chart).recording.byteLength).toBe(ref.byteLength);
+  it("sends at least 60 attacks, from all four directions", () => {
+    expect(enc.slams.length).toBeGreaterThanOrEqual(60);
+    expect(new Set(enc.targets.map((t) => t.lane))).toEqual(new Set(["up", "down", "left", "right"]));
+  });
+
+  it("references the song file the fight plays", async () => {
+    const bytes = new Uint8Array(readFileSync(new URL("../public/music/the-9th-circle.flac", import.meta.url).pathname));
+    const ref = await describeRecording("the-9th-circle.flac", bytes, chart.recording.duration);
+    expect(chart.recording.sha256).toBe(ref.sha256);
+    expect(chart.recording.byteLength).toBe(ref.byteLength);
   });
 });
