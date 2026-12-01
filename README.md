@@ -1,22 +1,40 @@
 # Skeleton Crew rhythm engine
 
-A reusable rhythm engine for the browser, plus the apps that prove it. See the [project brief](docs/skeleton-crew-project-brief.md).
+A lean rhythm skeleton for the browser, plus two games built on it. See the [project brief](docs/skeleton-crew-project-brief.md).
 
 | Path | What it is |
 | --- | --- |
-| `packages/engine` | The shared engine: audio analysis, beat grid, charts, cue timeline, clock, judgement, calibration. |
+| `packages/engine` | The skeleton's engine: audio analysis, beat grid, charts, cue timeline, clock, judgement, calibration. |
+| `packages/editor` | The skeleton's headless cue editor: app plugins, snapping, tap recording, marker audition, chart import and export. No UI. |
 | `apps/boss-fight` | The rhythm boss fight: calibration, parries judged by timestamp, health rules ([guide](apps/boss-fight/README.md)). |
-| `apps/cue-editor` | The music cue editor: waveform, marker corrections, snapping, lighting preview, chart export ([guide](apps/cue-editor/README.md)). |
-| `apps/engine-lab` | A test bench for exercising each engine feature by hand ([guide](apps/engine-lab/README.md)). |
 | `docs/` | Brief and research. |
+
+## Making a game on the skeleton
+
+A game gives the editor a plugin: the cue kinds it understands and the cues one hit becomes.
+
+```ts
+import { CueKindRegistry } from "@skeleton-crew/engine";
+import { recordTaps, type EditorPlugin } from "@skeleton-crew/editor";
+
+const plugin: EditorPlugin = {
+  kinds: new CueKindRegistry().register("note", { instant: true, judged: true }),
+  place: (hit, id) => [{ id: id("note"), kind: "note", at: hit.at, offsetBeats: hit.offsetBeats, judged: true, lane: hit.lane }],
+};
+
+// Taps recorded while the song plays become snapped cues on the chart.
+const { chart: next } = recordTaps(chart, plugin, recorder.taps());
+```
+
+The game then draws its own screens and decides what a judgement means.
 
 ## Setup
 
 ```sh
 npm install
-npm test          # engine unit tests
+npm test          # engine, editor and game tests
 npm run typecheck
-npm run lab       # open the engine lab at http://localhost:5173
-npm run editor    # open the cue editor at http://localhost:5174
 npm run game      # open the boss fight at http://localhost:5175
 ```
+
+Test audio: [packages/engine/test/tracks/CREDITS.md](packages/engine/test/tracks/CREDITS.md).
