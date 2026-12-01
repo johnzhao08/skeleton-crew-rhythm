@@ -1,0 +1,510 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T18:21:18.812Z",
+  "title": "Design System: Night Lanes",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Night Ground",
+        "canonical": "oklch(13.9% 0.043 282.0)",
+        "tonalRamp": [
+          "oklch(15% 0.025 282.0)",
+          "oklch(26% 0.038 282.0)",
+          "oklch(37% 0.043 282.0)",
+          "oklch(48% 0.043 282.0)",
+          "oklch(59% 0.043 282.0)",
+          "oklch(70% 0.042 282.0)",
+          "oklch(82% 0.029 282.0)",
+          "oklch(95% 0.009 282.0)"
+        ]
+      },
+      "sky": {
+        "role": "neutral",
+        "displayName": "Horizon Indigo",
+        "canonical": "oklch(19.8% 0.069 281.9)",
+        "tonalRamp": [
+          "oklch(15% 0.040 281.9)",
+          "oklch(26% 0.061 281.9)",
+          "oklch(37% 0.069 281.9)",
+          "oklch(48% 0.069 281.9)",
+          "oklch(59% 0.069 281.9)",
+          "oklch(70% 0.066 281.9)",
+          "oklch(82% 0.047 281.9)",
+          "oklch(95% 0.015 281.9)"
+        ]
+      },
+      "lane": {
+        "role": "neutral",
+        "displayName": "Lane Indigo",
+        "canonical": "oklch(18.7% 0.059 282.1)",
+        "tonalRamp": [
+          "oklch(15% 0.034 282.1)",
+          "oklch(26% 0.052 282.1)",
+          "oklch(37% 0.059 282.1)",
+          "oklch(48% 0.059 282.1)",
+          "oklch(59% 0.059 282.1)",
+          "oklch(70% 0.057 282.1)",
+          "oklch(82% 0.040 282.1)",
+          "oklch(95% 0.013 282.1)"
+        ]
+      },
+      "lane-alt": {
+        "role": "neutral",
+        "displayName": "Lane Indigo Alt",
+        "canonical": "oklch(21.1% 0.072 280.7)",
+        "tonalRamp": [
+          "oklch(15% 0.042 280.7)",
+          "oklch(26% 0.063 280.7)",
+          "oklch(37% 0.072 280.7)",
+          "oklch(48% 0.072 280.7)",
+          "oklch(59% 0.072 280.7)",
+          "oklch(70% 0.069 280.7)",
+          "oklch(82% 0.049 280.7)",
+          "oklch(95% 0.016 280.7)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel Indigo",
+        "canonical": "oklch(16.6% 0.052 282.6)",
+        "tonalRamp": [
+          "oklch(15% 0.031 282.6)",
+          "oklch(26% 0.046 282.6)",
+          "oklch(37% 0.052 282.6)",
+          "oklch(48% 0.052 282.6)",
+          "oklch(59% 0.052 282.6)",
+          "oklch(70% 0.050 282.6)",
+          "oklch(82% 0.035 282.6)",
+          "oklch(95% 0.011 282.6)"
+        ]
+      },
+      "divider": {
+        "role": "neutral",
+        "displayName": "Divider Violet",
+        "canonical": "oklch(31.7% 0.107 281.2)",
+        "tonalRamp": [
+          "oklch(15% 0.063 281.2)",
+          "oklch(26% 0.095 281.2)",
+          "oklch(37% 0.107 281.2)",
+          "oklch(48% 0.107 281.2)",
+          "oklch(59% 0.107 281.2)",
+          "oklch(70% 0.103 281.2)",
+          "oklch(82% 0.073 281.2)",
+          "oklch(95% 0.023 281.2)"
+        ]
+      },
+      "pink": {
+        "role": "primary",
+        "displayName": "Rail Pink",
+        "canonical": "oklch(69.5% 0.223 355.3)",
+        "tonalRamp": [
+          "oklch(15% 0.131 355.3)",
+          "oklch(26% 0.197 355.3)",
+          "oklch(37% 0.223 355.3)",
+          "oklch(48% 0.223 355.3)",
+          "oklch(59% 0.223 355.3)",
+          "oklch(70% 0.215 355.3)",
+          "oklch(82% 0.151 355.3)",
+          "oklch(95% 0.049 355.3)"
+        ]
+      },
+      "pink-hover": {
+        "role": "primary",
+        "displayName": "Pressed Pink",
+        "canonical": "oklch(73.3% 0.191 352.5)",
+        "tonalRamp": [
+          "oklch(15% 0.112 352.5)",
+          "oklch(26% 0.169 352.5)",
+          "oklch(37% 0.191 352.5)",
+          "oklch(48% 0.191 352.5)",
+          "oklch(59% 0.191 352.5)",
+          "oklch(70% 0.185 352.5)",
+          "oklch(82% 0.130 352.5)",
+          "oklch(95% 0.042 352.5)"
+        ]
+      },
+      "cyan": {
+        "role": "secondary",
+        "displayName": "Hold Cyan",
+        "canonical": "oklch(84.9% 0.128 212.9)",
+        "tonalRamp": [
+          "oklch(15% 0.075 212.9)",
+          "oklch(26% 0.113 212.9)",
+          "oklch(37% 0.128 212.9)",
+          "oklch(48% 0.128 212.9)",
+          "oklch(59% 0.128 212.9)",
+          "oklch(70% 0.124 212.9)",
+          "oklch(82% 0.087 212.9)",
+          "oklch(95% 0.028 212.9)"
+        ]
+      },
+      "gold": {
+        "role": "tertiary",
+        "displayName": "Perfect Gold",
+        "canonical": "oklch(89.2% 0.156 92.8)",
+        "tonalRamp": [
+          "oklch(15% 0.091 92.8)",
+          "oklch(26% 0.138 92.8)",
+          "oklch(37% 0.156 92.8)",
+          "oklch(48% 0.156 92.8)",
+          "oklch(59% 0.156 92.8)",
+          "oklch(70% 0.150 92.8)",
+          "oklch(82% 0.106 92.8)",
+          "oklch(95% 0.034 92.8)"
+        ]
+      },
+      "bone": {
+        "role": "neutral",
+        "displayName": "Bone",
+        "canonical": "oklch(97.2% 0.015 294.5)",
+        "tonalRamp": [
+          "oklch(15% 0.012 294.5)",
+          "oklch(26% 0.018 294.5)",
+          "oklch(37% 0.020 294.5)",
+          "oklch(48% 0.020 294.5)",
+          "oklch(59% 0.020 294.5)",
+          "oklch(70% 0.019 294.5)",
+          "oklch(82% 0.014 294.5)",
+          "oklch(95% 0.004 294.5)"
+        ]
+      },
+      "mute": {
+        "role": "neutral",
+        "displayName": "Haze Lavender",
+        "canonical": "oklch(69.9% 0.077 287.7)",
+        "tonalRamp": [
+          "oklch(15% 0.045 287.7)",
+          "oklch(26% 0.068 287.7)",
+          "oklch(37% 0.077 287.7)",
+          "oklch(48% 0.077 287.7)",
+          "oklch(59% 0.077 287.7)",
+          "oklch(70% 0.074 287.7)",
+          "oklch(82% 0.052 287.7)",
+          "oklch(95% 0.017 287.7)"
+        ]
+      },
+      "bad": {
+        "role": "neutral",
+        "displayName": "Dull Lavender",
+        "canonical": "oklch(64.8% 0.092 286.5)",
+        "tonalRamp": [
+          "oklch(15% 0.054 286.5)",
+          "oklch(26% 0.081 286.5)",
+          "oklch(37% 0.092 286.5)",
+          "oklch(48% 0.092 286.5)",
+          "oklch(59% 0.092 286.5)",
+          "oklch(70% 0.089 286.5)",
+          "oklch(82% 0.062 286.5)",
+          "oklch(95% 0.020 286.5)"
+        ]
+      },
+      "miss": {
+        "role": "neutral",
+        "displayName": "Miss Red",
+        "canonical": "oklch(69.3% 0.199 17.3)",
+        "tonalRamp": [
+          "oklch(15% 0.116 17.3)",
+          "oklch(26% 0.176 17.3)",
+          "oklch(37% 0.199 17.3)",
+          "oklch(48% 0.199 17.3)",
+          "oklch(59% 0.199 17.3)",
+          "oklch(70% 0.192 17.3)",
+          "oklch(82% 0.135 17.3)",
+          "oklch(95% 0.043 17.3)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(18.8% 0.078 350.1)",
+        "tonalRamp": [
+          "oklch(15% 0.046 350.1)",
+          "oklch(26% 0.069 350.1)",
+          "oklch(37% 0.078 350.1)",
+          "oklch(48% 0.078 350.1)",
+          "oklch(59% 0.078 350.1)",
+          "oklch(70% 0.076 350.1)",
+          "oklch(82% 0.053 350.1)",
+          "oklch(95% 0.017 350.1)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "rank": {
+        "displayName": "Rank",
+        "purpose": "Result rank letter."
+      },
+      "logo": {
+        "displayName": "Logo",
+        "purpose": "Night Lanes lockup, skewed -10deg."
+      },
+      "score": {
+        "displayName": "Score",
+        "purpose": "In-play and results score, seven tabular digits."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Song title on the card, results and HUD plate."
+      },
+      "stat": {
+        "displayName": "Stat",
+        "purpose": "Card and results statistics."
+      },
+      "readout": {
+        "displayName": "Readout",
+        "purpose": "Accuracy, clock and slider values."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "All button labels, uppercase."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Tracked uppercase word over a number."
+      },
+      "keycap": {
+        "displayName": "Keycap",
+        "purpose": "Inline key labels."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base UI text."
+      },
+      "fine": {
+        "displayName": "Fine",
+        "purpose": "Instructions, status line and credit."
+      }
+    },
+    "shadows": [
+      {
+        "name": "none",
+        "value": "none",
+        "purpose": "DOM plates carry no box-shadow; they float on translucent fills and a 1px divider hairline."
+      },
+      {
+        "name": "canvas-text-outline",
+        "value": "strokeText, rgba(7, 6, 26, 0.85), 4–10px round join",
+        "purpose": "Dark outline under every canvas word (judgement, combo, countdown) so it reads over notes and beams."
+      },
+      {
+        "name": "keycap-face",
+        "value": "linear-gradient(#1d1a4a, #141238)",
+        "purpose": "Top-lit key face on DOM keycaps."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Eased reveals: breakdown bars (700ms, 60ms stagger) and badge entrance (380ms after 560ms)."
+      },
+      {
+        "name": "ease-stamp",
+        "value": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "purpose": "Intentional back-ease overshoot for the rank stamp (450ms, from 2.4x)."
+      },
+      {
+        "name": "shake",
+        "value": "260ms linear, 430ms delay",
+        "purpose": "Rank column shake as the stamp lands."
+      },
+      {
+        "name": "dim",
+        "value": "300ms ease-out",
+        "purpose": "Results backdrop darkening in."
+      },
+      {
+        "name": "button",
+        "value": "120ms colours, 80ms press",
+        "purpose": "Button hover and 1px press."
+      },
+      {
+        "name": "judgement-pop",
+        "value": "1.4x to 1x in 0.1s, cubic ease-out; fade 0.35s to 0.6s",
+        "purpose": "Canvas grade word."
+      },
+      {
+        "name": "combo-punch",
+        "value": "1.25x to 1x in 0.1s",
+        "purpose": "Combo increment."
+      },
+      {
+        "name": "countdown-punch",
+        "value": "1.5x to 1x in 0.15s",
+        "purpose": "3 2 1 GO on the beat."
+      },
+      {
+        "name": "beam-fade",
+        "value": "0.18s linear",
+        "purpose": "Key beam after release."
+      },
+      {
+        "name": "burst",
+        "value": "0.32s",
+        "purpose": "Hit burst life."
+      },
+      {
+        "name": "moon-pulse",
+        "value": "scale 1 + 0.035 * e^(-7t)",
+        "purpose": "Moon swell on each beat."
+      },
+      {
+        "name": "score-roll",
+        "value": "0.25s cubic ease-out",
+        "purpose": "Rolling score digits."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "760px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default action button, used in the setup panel and results.",
+      "html": "<button class=\"ds-btn\">Tap test</button>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-btn{font:600 15px/1 var(--display);letter-spacing:0.06em;text-transform:uppercase;padding:10px 14px;border-radius:8px;border:1px solid var(--divider);background:var(--lane-alt);color:var(--bone);cursor:pointer;transition:border-color 120ms,background-color 120ms,transform 80ms;} .ds-btn:hover{border-color:var(--cyan)} .ds-btn:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}"
+    },
+    {
+      "name": "Go Button (PLAY)",
+      "kind": "button",
+      "refersTo": "button-play",
+      "description": "The pink primary action with its Enter key hint.",
+      "html": "<button class=\"ds-btn ds-go ds-play\">Play <kbd class=\"ds-kbd\">Enter</kbd></button>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-kbd{display:inline-grid;place-items:center;min-width:1.9em;padding:2px 6px;font:800 12px/1.2 var(--display);letter-spacing:0.04em;text-transform:uppercase;color:var(--bone);background:linear-gradient(#1d1a4a,var(--lane-alt));border:1px solid var(--divider);border-radius:5px} .ds-btn{font:600 15px/1 var(--display);letter-spacing:0.06em;text-transform:uppercase;padding:10px 14px;border-radius:8px;border:1px solid var(--divider);background:var(--lane-alt);color:var(--bone);cursor:pointer;transition:border-color 120ms,background-color 120ms,transform 80ms;} .ds-go{background:var(--pink);border-color:var(--pink);color:var(--ink);font-weight:800} .ds-go:hover{background:#ff6db4;border-color:#ff6db4} .ds-go:active{transform:translateY(1px)} .ds-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:3px} .ds-play{font-size:30px;letter-spacing:0.08em;padding:16px 26px 16px 32px;border-radius:10px} .ds-go .ds-kbd{background:rgba(42,0,24,0.14);border-color:rgba(42,0,24,0.4);color:var(--ink);font-size:13px;padding:4px 8px;margin-left:14px;vertical-align:4px}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Corner controls over the stage: Stop and Setup.",
+      "html": "<button class=\"ds-btn ds-ghost\">Stop <kbd class=\"ds-kbd\">Esc</kbd></button>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-kbd{display:inline-grid;place-items:center;min-width:1.9em;padding:2px 6px;font:800 12px/1.2 var(--display);letter-spacing:0.04em;text-transform:uppercase;color:var(--bone);background:linear-gradient(#1d1a4a,var(--lane-alt));border:1px solid var(--divider);border-radius:5px} .ds-btn{font:600 15px/1 var(--display);letter-spacing:0.06em;text-transform:uppercase;padding:10px 14px;border-radius:8px;border:1px solid var(--divider);background:var(--lane-alt);color:var(--bone);cursor:pointer;transition:border-color 120ms,background-color 120ms,transform 80ms;} .ds-ghost{background:rgba(7,6,26,0.55);border-color:rgba(155,151,204,0.4);padding:8px 12px;font-size:14px} .ds-ghost:hover{border-color:var(--cyan)} .ds-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:3px} .ds-ghost .ds-kbd{color:var(--mute);font-size:11px;margin-left:6px}"
+    },
+    {
+      "name": "Key Row",
+      "kind": "custom",
+      "refersTo": "keycap",
+      "description": "The seven lane keys on the song card, with a gold Space key.",
+      "html": "<div class=\"ds-keys\"><kbd class=\"ds-kbd\">S</kbd><kbd class=\"ds-kbd\">D</kbd><kbd class=\"ds-kbd\">F</kbd><kbd class=\"ds-kbd ds-space\">Space</kbd><kbd class=\"ds-kbd\">J</kbd><kbd class=\"ds-kbd\">K</kbd><kbd class=\"ds-kbd\">L</kbd></div>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-kbd{display:inline-grid;place-items:center;min-width:1.9em;padding:2px 6px;font:800 12px/1.2 var(--display);letter-spacing:0.04em;text-transform:uppercase;color:var(--bone);background:linear-gradient(#1d1a4a,var(--lane-alt));border:1px solid var(--divider);border-radius:5px} .ds-keys{display:flex;gap:6px;padding:16px;background:#0c0a24} .ds-keys .ds-kbd{min-width:40px;height:40px;font-size:18px;border-radius:7px} .ds-keys .ds-space{min-width:112px;color:var(--gold);font-size:15px;letter-spacing:0.1em}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Setup name field in the setup panel.",
+      "html": "<label class=\"ds-field\">Setup <input class=\"ds-input\" size=\"10\" value=\"desk\"></label>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-field{display:flex;align-items:center;gap:8px;font:400 13px/1.5 Saira,system-ui,sans-serif;color:var(--mute)} .ds-input{font:inherit;color:var(--bone);background:var(--ground);border:1px solid var(--divider);border-radius:6px;padding:7px 9px} .ds-input:hover{border-color:var(--mute)} .ds-input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px;border-color:var(--cyan)}"
+    },
+    {
+      "name": "Score Readout",
+      "kind": "custom",
+      "refersTo": "score",
+      "description": "Top-right HUD score with accuracy and projected rank.",
+      "html": "<div class=\"ds-scorebox\"><p class=\"ds-label\">Score</p><p class=\"ds-score\">0418230</p><p class=\"ds-acc\">97.42% <span class=\"ds-rank\">A</span></p></div>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-scorebox{text-align:right;padding:16px;background:var(--ground);color:var(--bone);font-variant-numeric:tabular-nums} .ds-scorebox p{margin:0} .ds-label{font:600 13px/1 var(--display);letter-spacing:0.24em;text-transform:uppercase;color:var(--mute)} .ds-score{font:800 46px/1 var(--display);letter-spacing:0.03em;margin-top:4px} .ds-acc{display:flex;justify-content:flex-end;align-items:baseline;gap:10px;font:600 20px/1 var(--display);margin-top:6px} .ds-rank{font:800 24px/1 var(--display);color:var(--pink)}"
+    },
+    {
+      "name": "Grade Breakdown",
+      "kind": "custom",
+      "refersTo": "stat",
+      "description": "Results breakdown rows, one colour per grade.",
+      "html": "<ul class=\"ds-bd\"><li style=\"--c:#ffd84f;--s:0.72\"><span class=\"ds-chip\"></span><span class=\"ds-g\">Perfect</span><span class=\"ds-n\">412</span><span class=\"ds-bar\"><span></span></span></li><li style=\"--c:#ff4fa3;--s:0.2\"><span class=\"ds-chip\"></span><span class=\"ds-g\">Great</span><span class=\"ds-n\">114</span><span class=\"ds-bar\"><span></span></span></li><li style=\"--c:#4fe3ff;--s:0.05\"><span class=\"ds-chip\"></span><span class=\"ds-g\">Good</span><span class=\"ds-n\">29</span><span class=\"ds-bar\"><span></span></span></li><li style=\"--c:#ff5b6e;--s:0.02\"><span class=\"ds-chip\"></span><span class=\"ds-g\">Miss</span><span class=\"ds-n\">11</span><span class=\"ds-bar\"><span></span></span></li></ul>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-bd{list-style:none;margin:0;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--ground);color:var(--bone);width:360px} .ds-bd li{display:grid;grid-template-columns:10px 84px 52px 1fr;align-items:center;gap:12px} .ds-chip{width:10px;height:10px;border-radius:2px;background:var(--c)} .ds-g{font:600 16px/1 var(--display);letter-spacing:0.12em;text-transform:uppercase;color:var(--c)} .ds-n{font:800 22px/1 var(--display);text-align:right} .ds-bar{height:6px;border-radius:3px;background:rgba(43,39,102,0.8);overflow:hidden} .ds-bar span{display:block;height:100%;background:var(--c);width:calc(var(--s)*100%)}"
+    },
+    {
+      "name": "Result Badges",
+      "kind": "chip",
+      "refersTo": "stat",
+      "description": "Full combo and All perfect badges on results, skewed and stamped in.",
+      "html": "<div class=\"ds-badges\"><span class=\"ds-badge ds-fc\">Full combo</span><span class=\"ds-badge ds-ap\">All perfect</span></div>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-badges{display:flex;gap:10px;padding:16px;background:var(--ground)} .ds-badge{font:800 17px/1 var(--display);letter-spacing:0.14em;text-transform:uppercase;padding:8px 14px;border-radius:6px;border:1.5px solid var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);transform:skewX(-10deg);animation:ds-badge 380ms cubic-bezier(0.16,1,0.3,1) both} .ds-fc{--c:var(--cyan)} .ds-ap{--c:var(--gold)} @keyframes ds-badge{from{opacity:0;transform:skewX(-10deg) scale(1.3)}} @media (prefers-reduced-motion:reduce){.ds-badge{animation:none}}"
+    },
+    {
+      "name": "Result Rank Stamp",
+      "kind": "custom",
+      "refersTo": "rank",
+      "description": "The rank letter stamping in on a back-ease, coloured by letter.",
+      "html": "<div class=\"ds-rankbox\"><p class=\"ds-rank-l\">S</p><p class=\"ds-rank-lb\">Rank</p></div>",
+      "css": ":host{--ground:#07061a;--lane-alt:#141238;--divider:#2b2766;--pink:#ff4fa3;--cyan:#4fe3ff;--gold:#ffd84f;--bone:#f6f4ff;--mute:#9b97cc;--ink:#2a0018;--display:\"Saira Condensed\",\"Arial Narrow\",sans-serif} .ds-rankbox{text-align:center;padding:24px;background:var(--ground)} .ds-rankbox p{margin:0} .ds-rank-l{font:800 160px/0.86 var(--display);color:var(--gold);animation:ds-stamp 450ms cubic-bezier(0.34,1.56,0.64,1) both} .ds-rank-lb{font:600 18px/1 var(--display);letter-spacing:0.3em;text-transform:uppercase;color:var(--mute);margin-top:18px} @keyframes ds-stamp{from{transform:scale(2.4);opacity:0}40%{opacity:1}to{transform:scale(1);opacity:1}} @media (prefers-reduced-motion:reduce){.ds-rank-l{animation:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Highway",
+    "overview": "Night Lanes plays the rhythm-game category straight, at the craft bar of Project Sekai, DJMAX Respect V and osu!mania's argon skin. The whole screen is a perspective highway at night. Seven lanes run from a pale moon at the vanishing point down to a pink judge line and a deck of drawn keycaps. Every press answers in light: a key beam climbs the lane, a burst rings out on the floor, the combo punches and the score rolls. Everything on the stage is drawn on one canvas as a function of song time.\n\nThe DOM sits over the canvas in a few dark, translucent plates: the song-select card, the in-play score plate, the results scene and the setup panel. These plates stay quiet so the highway carries the colour. Numbers and grades are set in a heavy condensed face, the way arcade HUDs set them, and plain UI text uses the same family's regular width.\n\nLight is additive. Beams, bursts, rails, the moon's halo, the beat rings, held-hold glow and the judge line are composited with `lighter`, so overlapping light brightens rather than covers. Depth comes from that light and from the perspective, never from drop shadows.",
+    "keyCharacteristics": [
+      "A full-bleed canvas highway is the page; DOM plates float over it.",
+      "Four light colours on a near-black indigo night: pink, cyan, gold and bone.",
+      "Additive glow on everything that emits light; flat dark fills on everything that does not.",
+      "Saira Condensed 800 for every headline number and grade; 600 for labels and secondary readouts; Saira for prose.",
+      "A -10° italic skew marks the game's voice: the logo, the judgement word, GO, and the result badges.",
+      "Motion is short and punchy, and every pop is removed under reduced motion."
+    ],
+    "rules": [
+      {
+        "name": "The Grade Light Rule",
+        "body": "Each grade owns one light everywhere it appears: PERFECT gold, GREAT pink, GOOD cyan, BAD dull lavender, MISS red. The burst, the judgement word, the error-bar band, the breakdown row and the bar all use the grade's colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Gold Centre Rule",
+        "body": "Gold marks the centre lane and the best results only. Off-centre notes are cyan and off-centre beams are pink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Written Grade Rule",
+        "body": "Colour never carries a grade alone. The grade is always also written as a word or a letter.",
+        "section": "colors"
+      },
+      {
+        "name": "The Heavy Number Rule",
+        "body": "Any number or grade the player reads mid-song or on results is Saira Condensed 800. Secondary readouts and labels drop to 600. Saira regular is for sentences only.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Numbers are tabular (`font-variant-numeric: tabular-nums` on the root), so rolling digits never shift.",
+        "section": "typography"
+      },
+      {
+        "name": "The Skew Rule",
+        "body": "The -10° skew is the game's shout: the logo, the judgement word, GO, and the result badges. Nothing else leans.",
+        "section": "typography"
+      },
+      {
+        "name": "The Additive Light Rule",
+        "body": "Anything that emits light on the stage is drawn with additive compositing: rails, judge-line glow, key beams, beat rings, the moon, held-hold glow and hit bursts. Anything that does not emit light is a flat fill.",
+        "section": "elevation"
+      },
+      {
+        "name": "The No-Shadow Rule",
+        "body": "DOM plates float on translucency and a hairline, never on a box-shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** draw everything on the stage as a function of song time, including every pop, fade and pulse.",
+      "**Do** composite stage light additively (`lighter`) and keep non-emitting surfaces flat.",
+      "**Do** give each grade its one colour everywhere: PERFECT gold, GREAT pink, GOOD cyan, BAD dull lavender, MISS red.",
+      "**Do** write every grade as a word or letter beside its colour.",
+      "**Do** set numbers and grades in Saira Condensed 800 with tabular figures, and stroke canvas text with a dark ground outline.",
+      "**Do** use the -10° skew only for the logo, the judgement word, GO and badges.",
+      "**Do** reserve the back-ease stamp (cubic-bezier(0.34, 1.56, 0.64, 1)) for the rank and badges; use cubic-bezier(0.16, 1, 0.3, 1) for other eased reveals.",
+      "**Do** drop every scale pop, the moon pulse, the countdown ring, the combo-break drop, the stamp, the shake, the badge entrance, the bar growth and the score roll under `prefers-reduced-motion`.",
+      "**Do** put pink fills under ink text (#2a0018), never under bone."
+    ],
+    "donts": [
+      "**Don't** add box-shadows to DOM plates; separate them with translucent fills and a divider hairline.",
+      "**Don't** use gold for anything but the centre lane, PERFECT, S, All perfect and combo milestones.",
+      "**Don't** let a grade be shown by colour alone.",
+      "**Don't** use Saira regular for numbers or grades."
+    ]
+  }
+}

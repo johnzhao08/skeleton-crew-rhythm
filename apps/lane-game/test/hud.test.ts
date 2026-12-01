@@ -22,12 +22,17 @@ describe("punch", () => {
 
   it("decreases strictly while it settles", () => {
     let prev = punch(0);
-    for (let age = 0.01; age < 0.12; age += 0.01) {
-      const now = punch(age);
+    // Whole-hundredth steps: a float sum like 0.01 * 12 lands at 0.11999…, which is settle in all but name.
+    for (let k = 1; k <= 11; k++) {
+      const now = punch(k / 100);
       expect(now).toBeLessThan(prev);
       expect(now).toBeGreaterThan(1);
       prev = now;
     }
+  });
+
+  it("eases into 1 without a jump at settle", () => {
+    expect(punch(0.1199)).toBeLessThan(1.001);
   });
 
   it("honours a custom peak and settle time", () => {
