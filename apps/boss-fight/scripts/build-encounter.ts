@@ -5,8 +5,9 @@
 // The shipped file is the first 66 s, mixed to mono, with a 2.5 s fade-out, as FLAC for frame-exact timing.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { analyzeRecording, createChart, describeRecording, serializeChart } from "@skeleton-crew/engine";
-import { buildEncounter, type Direction, type SlamRequest } from "../src/encounter.ts";
+import { placeHit } from "@skeleton-crew/editor";
+import { analyzeRecording, createChart, describeRecording, nearestMarker, serializeChart, type Chart } from "@skeleton-crew/engine";
+import { FIGHT, type Direction } from "../src/game.ts";
 
 const SONG = new URL("../public/music/the-9th-circle.flac", import.meta.url);
 const SAMPLE_RATE = 44100;
@@ -44,7 +45,7 @@ const PHRASES: Direction[][] = [
 ];
 
 const beats = analysis.beats.map((b) => b.time);
-const requests: SlamRequest[] = [];
+const requests: { time: number; lane: Direction }[] = [];
 for (let bar = 0; bar * 4 < beats.length; bar++) {
   const phrase = PHRASES[Math.floor(bar / 4) % PHRASES.length]!;
   let k = (bar % 4) * beatsInBar(bar).length;
@@ -54,8 +55,17 @@ for (let bar = 0; bar * 4 < beats.length; bar++) {
   }
 }
 
-const base = createChart(recording, { title: "The 9th Circle", beats: analysis.beats, onsets: analysis.onsets });
-const chart = buildEncounter(base, requests, { damage: 8 });
+// Each attack lands on the drum hit nearest its beat, within 100 ms, at 8 damage.
+let chart: Chart = createChart(recording, { title: "The 9th Circle", beats: analysis.beats, onsets: analysis.onsets });
+const drums = chart.onsets.filter((o) => o.band !== undefined);
+const used = new Set<string>();
+for (const { time, lane } of requests) {
+  const m = nearestMarker(drums, time, 0.1);
+  if (!m || used.has(m.id)) continue;
+  used.add(m.id);
+  chart = placeHit(chart, FIGHT.plugin, { at: { type: "onset", markerId: m.id }, lane }).chart;
+}
+chart = { ...chart, cues: chart.cues.map((c) => (c.kind === "slam" ? { ...c, data: { damage: 8 } } : c)) };
 const out = new URL("../src/encounter.chart.json", import.meta.url);
 writeFileSync(out, serializeChart(chart));
-console.log(`wrote ${out.pathname}: ${chart.cues.length / 2} slams from ${requests.length} requests`);
+console.log(`wrote ${out.pathname}: ${used.size} slams from ${requests.length} requests`);
