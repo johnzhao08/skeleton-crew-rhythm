@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Night Lanes · Skeleton Crew</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="stage" aria-label="Seven lanes; notes fall to the judge line"></canvas>
+
+    <header class="bar">
+      <div>
+        <h1>Night Lanes</h1>
+        <p class="fine">Music: <a href="https://opengameart.org/content/435">“4.35” by sdacfn</a> · CC0 · <span id="chart-info"></span></p>
+      </div>
+      <div class="actions">
+        <button id="play" class="go" disabled>Play</button>
+        <button id="stop" hidden>Stop (Esc)</button>
+        <button id="panel-toggle">Setup</button>
+      </div>
+    </header>
+    <p id="status" class="status" role="status">Loading the song…</p>
+
+    <section id="result" class="card" hidden aria-live="polite">
+      <p id="rank" class="rank"></p>
+      <p id="result-score"></p>
+      <p id="result-counts" class="fine"></p>
+      <button id="again" class="go">Play again</button>
+    </section>
+
+    <aside id="panel" class="card panel" hidden aria-label="Setup">
+      <h2>Keys</h2>
+      <p class="fine"><kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>Space</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, one per lane. Hold a key through a hold note and let go at its end.</p>
+
+      <h2>Calibration</h2>
+      <label class="slider">Input offset <input id="in-off" type="range" min="-200" max="200" value="0" /> <output id="in-off-v">0 ms</output></label>
+      <label class="slider">Visual offset <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
+      <button id="cal-save">Save for this setup</button>
+
+      <h2>Make a chart</h2>
+      <p class="fine">Record a take: the song plays with a click on each beat. Tap the lane keys, or hold them for a hold note. Each press snaps to the nearest quarter beat. Takes add up.</p>
+      <div class="row">
+        <button id="record">Record a take</button>
+        <button id="undo" disabled>Undo</button>
+        <button id="clear" disabled>Clear</button>
+        <button id="export" disabled>Export</button>
+      </div>
+      <p id="author-status" class="fine"></p>
+      <div class="row">
+        <label class="file">Load a chart <input id="chart-file" type="file" accept="application/json,.json" /></label>
+        <button id="chart-default">Bundled chart</button>
+      </div>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
