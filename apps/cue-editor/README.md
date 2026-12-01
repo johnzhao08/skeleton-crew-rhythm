@@ -12,3 +12,5 @@ npm run editor   # http://localhost:5174
 4. **Fade on marker** adds a lighting fade on the selected beat or onset. **Flash at playhead** (F) places a cue at an exact time; **Snap to onset** or **Snap to beat** then moves the selected cue onto the nearest marker.
 5. **Example lighting sequence** builds a standalone set of fades on the beat map. Select a fade and click **Seek into it**: the preview shows the fade's level at that point straight away, and one-shots skipped by the seek do not fire.
 6. **Export chart** saves `<track>.chart.json` with the recording's name, SHA-256, and duration. **Import chart** warns when the loaded audio is a different recording.
+
+The boss fight (`npm run game`) plays charts exported here: slams are its attacks and warnings are its windups.
