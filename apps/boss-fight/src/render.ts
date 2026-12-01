@@ -12,6 +12,8 @@ export interface ArenaView {
   /** performance.now ms of the last parry press, for the shield flash. */
   pressAt: number;
   now: number;
+  /** Hint drawn under the shield while no fight runs. */
+  prompt?: string | null;
 }
 
 const VERDICT: Record<Verdict, string> = { "on-time": "#3fcf8e", early: "#5aa9ff", late: "#f2a13d", miss: "#e5484d" };
@@ -128,6 +130,14 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     const c = v.combat;
     bar(g, 20 * dpr, 28 * dpr, w * 0.4, 12 * dpr, c.bossHp / Math.max(1, c.bossMax), "#d8434f", `DRUM LICH ${Math.ceil(c.bossHp)}/${c.bossMax}`, dpr);
     bar(g, w * 0.6 - 20 * dpr, 28 * dpr, w * 0.4, 12 * dpr, c.playerHp / c.playerMax, "#4f9cf0", `YOU ${Math.ceil(c.playerHp)}/${c.playerMax}${c.streak > 1 ? `  ×${c.streak}` : ""}`, dpr);
+  }
+
+  if (v.prompt) {
+    g.fillStyle = "rgba(233,228,242,0.72)";
+    g.font = `500 ${14 * dpr}px system-ui, sans-serif`;
+    g.textAlign = "center";
+    g.fillText(v.prompt, cx, Math.min(h - 14 * dpr, shieldY + shieldR + 34 * s));
+    g.textAlign = "start";
   }
 
   if (v.feedback && v.now - v.feedback.at < 900) {

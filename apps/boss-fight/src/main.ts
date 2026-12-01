@@ -127,6 +127,7 @@ async function startFight(): Promise<void> {
   combat = fight.combat;
   feedback = null;
   $("results").querySelector("tbody")!.replaceChildren();
+  $("results-empty").hidden = false;
   $("outcome").textContent = "";
   await runtime.play();
   button("start").disabled = true;
@@ -166,6 +167,7 @@ function applyFinal(run: Fight, j: Judgement): void {
 function renderResults(run: Fight): void {
   const body = $("results").querySelector("tbody")!;
   body.replaceChildren();
+  $("results-empty").hidden = true;
   for (const slam of encounter?.slams ?? []) {
     const row = run.rows.get(slam.id);
     const tr = document.createElement("tr");
@@ -329,7 +331,8 @@ function frame(): void {
     if (f.judgement.final.length) renderResults(fight);
     if (fight.combat.outcome !== "fighting") endFight("ended");
   }
-  drawArena($<HTMLCanvasElement>("arena"), { t: f.visual, timeline, combat, feedback, pressAt, now: performance.now() });
+  const prompt = fight ? null : encounter ? "Press Start fight, then parry on each snare" : null;
+  drawArena($<HTMLCanvasElement>("arena"), { t: f.visual, timeline, combat, feedback, pressAt, now: performance.now(), prompt });
   requestAnimationFrame(frame);
 }
 

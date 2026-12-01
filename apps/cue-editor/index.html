@@ -16,7 +16,7 @@
     <main>
       <section class="card">
         <div class="row">
-          <button id="load-demo">Load demo track</button>
+          <button id="load-demo" class="primary">Load demo track</button>
           <label class="file">Open audio… <input id="file" type="file" accept="audio/*" /></label>
           <label class="file">Import chart… <input id="import" type="file" accept="application/json,.json" /></label>
           <button id="export" disabled>Export chart</button>
@@ -40,7 +40,7 @@
             <label>Zoom <input id="zoom" type="range" min="2" max="40" value="10" /></label>
           </div>
         </div>
-        <canvas id="wave" height="200"></canvas>
+        <div class="canvas-wrap"><canvas id="wave" height="200"></canvas><div id="wave-empty" class="overlay">Load the demo track or open an audio file to see its waveform and suggested markers.</div></div>
         <p class="help">
           Click the waveform to seek, or a marker to select it. Top lane: beats. Bottom lane: onsets (red low, yellow mid, cyan high).
           Selected marker: <kbd>←</kbd>/<kbd>→</kbd> nudge 1 ms (<kbd>Shift</kbd> 10 ms), <kbd>Del</kbd> remove.
@@ -75,6 +75,7 @@
             <button id="delete-cue" disabled>Delete</button>
           </div>
           <table id="cue-table"><thead><tr><th>id</th><th>kind</th><th>anchor</th><th>start s</th><th>end s</th></tr></thead><tbody></tbody></table>
+          <div id="cues-empty" class="empty">No cues yet. Select an onset and add a slam, or build the example lighting sequence.</div>
           <div id="issues"></div>
           <div id="recording-ref" class="mono muted small"></div>
         </section>
@@ -85,6 +86,7 @@
           <div id="active" class="mono small"></div>
           <h3>One-shots fired</h3>
           <ol id="log" class="mono small log"></ol>
+          <div id="log-empty" class="empty">Play or seek to see one-shots as they fire.</div>
         </section>
       </div>
     </main>

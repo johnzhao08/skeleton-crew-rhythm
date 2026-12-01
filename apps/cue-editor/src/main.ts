@@ -102,6 +102,7 @@ async function loadBytes(name: string, bytes: ArrayBuffer): Promise<void> {
     $("track-info").textContent = `${name} · ${fmt(buffer.duration, 2)} s · ${result.beats.length} beats · ${result.onsets.length} onsets`;
     setChart(createChart(recording, { title: name, beats: result.beats, onsets: result.onsets, cues: [] }));
     viewStart = 0;
+    $("wave-empty").hidden = true;
     setTrackButtons(true);
   } catch (err) {
     if (current()) $("track-info").textContent = `Could not load ${name}: ${(err as Error).message}`;
@@ -152,6 +153,7 @@ function anchorText(c: Cue): string {
 function renderCues(): void {
   const body = $("cue-table").querySelector("tbody")!;
   body.replaceChildren();
+  $("cues-empty").hidden = !!chart?.cues.length;
   if (!chart || !compiled) return;
   for (const cue of chart.cues) {
     const cc = compiled.byId.get(cue.id);
@@ -394,6 +396,7 @@ function log(msg: string): void {
   li.textContent = msg;
   const ol = $("log");
   ol.prepend(li);
+  $("log-empty").hidden = true;
   while (ol.children.length > 40) ol.lastChild!.remove();
 }
 
