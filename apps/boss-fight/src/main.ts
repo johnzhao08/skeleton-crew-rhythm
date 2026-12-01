@@ -2,8 +2,7 @@ import {
   CalibrationStore,
   clickTrack,
   CueTimeline,
-  decodeAudio,
-  describeRecording,
+  inputSongTime,
   InterruptionWatcher,
   judgeAtFrameTime,
   makeFrames,
@@ -27,10 +26,10 @@ import {
   type Target,
   type Verdict,
 } from "@skeleton-crew/engine";
-import { encodeWav, generateDemoTrack } from "@skeleton-crew/engine/fixtures";
+import { analyzeTrack, auditionCues, compileFor, exportChart, newChart, openTrack, recordTaps, TapRecorder, type Track } from "@skeleton-crew/editor";
 import { applyJudgement, feedbackText, finishCombat, newCombat, type CombatEvent, type CombatState } from "./combat.ts";
 import bundled from "./encounter.chart.json" with { type: "json" };
-import { DIRECTION_KEYS, loadEncounter, slamDamage, slamDirection, type Direction, type Encounter } from "./encounter.ts";
+import { DIRECTION_KEYS, FIGHT_PLUGIN, FIGHT_RECORDING, loadEncounter, slamDamage, slamDirection, type Direction, type Encounter } from "./encounter.ts";
 import { drawArena } from "./render.ts";
 import { OUTRO_MS, outroProgress } from "./visuals.ts";
 
@@ -47,13 +46,9 @@ const runtime = new RhythmRuntime(ctx, {
 const store = new CalibrationStore();
 let profile: CalibrationProfile = store.load(store.activeSetup);
 
-interface Track {
-  recording: RecordingRef;
-  buffer: AudioBuffer;
-}
-/** The fight's song, and the engine's demo track for charts the cue editor made on it. */
+/** The fight's song, and a song the player loaded to author on. */
 let song: Track | null = null;
-let demo: Track | null = null;
+let custom: Track | null = null;
 let recording: RecordingRef | null = null;
 let encounter: Encounter | null = null;
 let timeline: CueTimeline | null = null;
@@ -84,27 +79,14 @@ async function loadTrack(): Promise<void> {
   $("status").textContent = "Loading the song…";
   const res = await fetch(SONG_URL);
   if (!res.ok) throw new Error(`${SONG_URL} returned ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const buffer = await decodeAudio(ctx, bytes.slice().buffer);
-  song = { buffer, recording: await describeRecording("the-9th-circle.flac", bytes, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length }) };
+  song = await openTrack(ctx, "the-9th-circle.flac", await res.arrayBuffer());
   await useChart(bundled as Chart, "bundled encounter");
   showStatus();
 }
 
-/** The engine's demo track, made on first use, so charts exported from the cue editor's demo still play. */
-async function demoTrack(): Promise<Track> {
-  if (demo) return demo;
-  const d = generateDemoTrack({ sampleRate: 44100 });
-  const wav = encodeWav(d.samples, d.sampleRate);
-  const buffer = await decodeAudio(ctx, wav.buffer as ArrayBuffer);
-  demo = { buffer, recording: await describeRecording("demo-percussion.wav", wav, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length }) };
-  return demo;
-}
-
-/** Play the track a chart was authored against: the demo track when it matches, else the song. */
-async function trackFor(chart: Chart): Promise<Track | null> {
-  const d = await demoTrack();
-  if (matchRecording(chart.recording, d.recording).ok) return d;
+/** Play the track a chart was authored against: the loaded song when it matches, else the fight's song. */
+function trackFor(chart: Chart): Track | null {
+  if (custom && matchRecording(chart.recording, custom.recording).ok) return custom;
   return song;
 }
 
@@ -114,7 +96,7 @@ function notice(text: string | null): void {
 }
 
 async function useChart(chart: Chart, source: string): Promise<void> {
-  const track = await trackFor(chart);
+  const track = trackFor(chart);
   const enc = loadEncounter(chart);
   if (!enc.ok || !enc.slams.length) {
     notice(`Cannot fight this chart (${source}): ${enc.errors.slice(0, 3).join("; ") || "it has no judged slams"}`);
@@ -155,7 +137,7 @@ $("chart-default").onclick = () => void (!fight && useChart(bundled as Chart, "b
 
 // ---------- Fight ----------
 async function startFight(): Promise<void> {
-  if (!encounter || fight) return;
+  if (!encounter || fight || take) return;
   stopTapTest();
   if (ctx.state !== "running") await ctx.resume();
   const firstWarning = Math.min(...encounter.compiled.cues.map((c) => c.start));
@@ -264,12 +246,137 @@ function renderResults(run: Fight): void {
   }
 }
 
-runtime.on("ended", () => endFight("ended"));
+runtime.on("ended", () => (take ? finishTake() : endFight("ended")));
 runtime.on("interrupted", (e) => {
   if (e.paused && fight) notice("Paused: the tab was hidden or audio stopped. Press Stop and start again.");
 });
 $("start").onclick = () => void startFight();
 $("again").onclick = () => void startFight();
+
+// ---------- Authoring ----------
+// The editor package does the authoring; this screen only plays the song and forwards key presses.
+interface Draft {
+  track: Track;
+  chart: Chart;
+  /** The chart before each take, for undo. */
+  undo: Chart[];
+}
+let draft: Draft | null = null;
+/** The take being recorded, if any. */
+let take: TapRecorder | null = null;
+const analysisWorker = () => new Worker(new URL("./analysisWorker.ts", import.meta.url), { type: "module" });
+
+function authorStatus(text: string): void {
+  $("author-status").textContent = text;
+  const has = !!draft && draft.chart.cues.length > 0;
+  button("author-undo").disabled = !draft?.undo.length || !!take;
+  button("author-clear").disabled = !has || !!take;
+  button("author-export").disabled = !has || !!take;
+}
+
+/** The draft for the current song, analysing the song the first time. */
+async function ensureDraft(): Promise<Draft | null> {
+  const track = custom ?? song;
+  if (!track) return null;
+  if (draft?.track === track) return draft;
+  const result = await analyzeTrack(track, { worker: analysisWorker, onProgress: (p) => authorStatus(`Finding beats and drums… ${Math.round(p.fraction * 100)}%`) });
+  draft = { track, chart: newChart(track.recording, result, `Authored on ${track.recording.name}`), undo: [] };
+  return draft;
+}
+
+async function startTake(): Promise<void> {
+  if (fight || take) return;
+  stopTapTest();
+  if (ctx.state !== "running") await ctx.resume();
+  const d = await ensureDraft();
+  if (!d) return;
+  const compiled = compileFor(FIGHT_PLUGIN, d.chart);
+  const clicks = $<HTMLInputElement>("author-clicks").checked ? auditionCues(d.chart.onsets) : [];
+  runtime.setBuffer(d.track.buffer);
+  runtime.setChart({ ...compiled, cues: [...compiled.cues, ...clicks] }, (c) => {
+    if (c.kind === "audition") return (w) => scheduleClick(ctx, w, { frequency: Number(c.data.frequency), gain: 0.3 });
+    if (c.kind === "warning") return (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.25, duration: 0.12 });
+    return null;
+  });
+  recording = d.track.recording;
+  encounter = null;
+  timeline = new CueTimeline(compiled.cues);
+  combat = null;
+  take = new TapRecorder();
+  showPanel(false);
+  $("title-card").hidden = true;
+  $("end-card").hidden = true;
+  button("start").disabled = true;
+  button("author-record").textContent = "Stop take";
+  button("stop").textContent = "Stop take";
+  button("stop").hidden = false;
+  authorStatus("Recording: press a direction on each sound that should attack.");
+  await runtime.seek(0);
+  await runtime.play();
+}
+
+function finishTake(): void {
+  if (!take || !draft) return;
+  runtime.pause();
+  const taps = take.taps();
+  take = null;
+  button("author-record").textContent = "Record a take";
+  button("stop").textContent = "Stop fight";
+  button("stop").hidden = true;
+  const { chart, ids } = recordTaps(draft.chart, FIGHT_PLUGIN, taps, FIGHT_RECORDING);
+  if (ids.length) {
+    draft.undo.push(draft.chart);
+    draft.chart = chart;
+  }
+  showDraft(`Take added ${ids.length / 2} attacks.`);
+}
+
+function showDraft(prefix: string): void {
+  if (!draft) return;
+  const slams = draft.chart.cues.filter((c) => c.kind === "slam");
+  const onDrums = slams.filter((c) => c.at.type === "onset").length;
+  authorStatus(`${prefix} Chart: ${slams.length} attacks, ${onDrums} on drum hits.`);
+  if (slams.length) void useChart(draft.chart, "authored chart");
+  else void useChart(bundled as Chart, "bundled encounter");
+  showPanel(true);
+}
+
+$("author-record").onclick = () => void (take ? finishTake() : startTake().catch((err) => authorStatus(`Could not record: ${(err as Error).message}`)));
+$("author-undo").onclick = () => {
+  if (!draft?.undo.length) return;
+  draft.chart = draft.undo.pop()!;
+  showDraft("Take undone.");
+};
+$("author-clear").onclick = () => {
+  if (!draft) return;
+  draft.undo.push(draft.chart);
+  draft.chart = { ...draft.chart, cues: [] };
+  showDraft("Cleared.");
+};
+$("author-export").onclick = () => {
+  if (!draft) return;
+  const out = exportChart(FIGHT_PLUGIN, draft.chart);
+  if (!out.ok) return authorStatus(`Cannot export: ${out.errors.slice(0, 3).join("; ")}`);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([out.text], { type: "application/json" }));
+  a.download = out.fileName;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  authorStatus(`Exported ${out.fileName}.`);
+};
+$<HTMLInputElement>("author-audio").onchange = async (e) => {
+  const input = e.target as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  if (!f || fight || take) return;
+  try {
+    custom = await openTrack(ctx, f.name, await f.arrayBuffer());
+    draft = null;
+    authorStatus(`${f.name} loaded. Record a take to author on it.`);
+  } catch (err) {
+    authorStatus(`Could not open ${f.name}: ${(err as Error).message}`);
+  }
+};
 
 // ---------- Setup drawer ----------
 function showPanel(open: boolean): void {
@@ -282,7 +389,7 @@ $("see-results").onclick = () => {
   showPanel(true);
   $("results-section").scrollIntoView({ block: "start" });
 };
-$("stop").onclick = () => endFight("stopped");
+$("stop").onclick = () => (take ? finishTake() : endFight("stopped"));
 
 // ---------- Replay with a hitch ----------
 $("replay").onclick = () => {
@@ -403,6 +510,14 @@ window.addEventListener("keydown", (e) => {
     if (!e.repeat) tapTest.tap(e.timeStamp);
     return;
   }
+  if (dir && take) {
+    e.preventDefault();
+    // Recorded from the event's own timestamp, like a judged press.
+    if (!e.repeat) take.press(dir, inputSongTime(runtime.clock.heardAt(e.timeStamp), runtime.calibration));
+    pressAt = visualSongTime(runtime.clock.heardAt(e.timeStamp), runtime.calibration);
+    pressDir = dir;
+    return;
+  }
   if (!dir || !fight) return;
   e.preventDefault();
   if (e.repeat) return;
@@ -410,6 +525,11 @@ window.addEventListener("keydown", (e) => {
   const input = runtime.press(e.code, e.timeStamp);
   if (input) pressAt = visualSongTime(input.heard, runtime.calibration);
   pressDir = dir;
+});
+
+window.addEventListener("keyup", (e) => {
+  const dir = Object.hasOwn(DIRECTION_KEYS, e.code) ? DIRECTION_KEYS[e.code]! : null;
+  if (dir && take) take.release(dir, inputSongTime(runtime.clock.heardAt(e.timeStamp), runtime.calibration));
 });
 
 // ---------- Frame loop ----------
