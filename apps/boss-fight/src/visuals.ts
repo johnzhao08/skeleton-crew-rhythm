@@ -242,3 +242,120 @@ export function songProgress(t: number, start: number, end: number): number {
   if (end <= start) return t >= end ? 1 : 0;
   return clamp01((t - start) / (end - start));
 }
+
+// ---------- Boss movement ----------
+// The boss stands at the far end of the lane its next slam comes down. Like everything else
+// it is a function of song time and the cues, so a seek or a late frame puts it in the same place.
+
+/** The longest a hop between sides takes, seconds. A hop is shorter when the next slam is closer. */
+export const HOP = 0.34;
+
+export interface BossMove {
+  /** Song time the boss leaves, seconds. */
+  at: number;
+  /** How long the hop takes; it lands at `at + dur`, before the slam it moved for. */
+  dur: number;
+  from: Direction;
+  to: Direction;
+}
+
+/**
+ * Every hop the boss makes in a fight, in order. The boss starts at the top. For each slam from a
+ * new side it leaves when that slam's warning starts, but never before the slam before it has struck.
+ */
+export function bossMoves(timeline: CueTimeline): BossMove[] {
+  const slams = timeline.cues.filter((c) => c.kind === "slam");
+  const warnings = timeline.cues.filter((c) => c.kind === "warning");
+  const out: BossMove[] = [];
+  let side: Direction = "up";
+  let prev = -Infinity;
+  for (const slam of slams) {
+    const dir = slamDirection(slam);
+    if (dir && dir !== side) {
+      const warn = warnings.find((w) => Math.abs(w.end - slam.start) < 1e-9);
+      const at = Math.max(prev, warn ? warn.start : slam.start - HOP);
+      const dur = Math.min(HOP, (slam.start - at) * 0.85);
+      // Two slams at once from different sides: the boss throws both from where it stands.
+      if (dur > 0.06) {
+        out.push({ at, dur, from: side, to: dir });
+        side = dir;
+      }
+    }
+    prev = Math.max(prev, slam.start);
+  }
+  return out;
+}
+
+export interface BossPlace {
+  from: Direction;
+  to: Direction;
+  /** 0 to 1 through the hop, linear in time; 1 when resting. */
+  k: number;
+  /** Song time of the last landing, or null before the first hop. */
+  landedAt: number | null;
+}
+
+/** Where the boss is at song time t, given its moves. */
+export function bossPlace(moves: readonly BossMove[], t: number): BossPlace {
+  let last: BossMove | null = null;
+  for (const m of moves) {
+    if (m.at > t) break;
+    last = m;
+  }
+  if (!last) return { from: "up", to: "up", k: 1, landedAt: null };
+  const end = last.at + last.dur;
+  if (t < end) {
+    const before = moves[moves.indexOf(last) - 1];
+    return { from: last.from, to: last.to, k: (t - last.at) / last.dur, landedAt: before ? before.at + before.dur : null };
+  }
+  return { from: last.from, to: last.to, k: 1, landedAt: end };
+}
+
+/**
+ * A bouncy ease: 0 at 0, past 1 on the way (about 18%), back under it, and exactly 1 from x = 1 on.
+ * A damped cosine, scaled by (1 - x) so it lands without a jump.
+ */
+export function spring(x: number): number {
+  if (!(x > 0)) return 0;
+  if (x >= 1) return 1;
+  return 1 - Math.cos(2.5 * Math.PI * x) * Math.exp(-3 * x) * (1 - x);
+}
+
+/** How long a wave of edge blocks lasts after a landing, seconds. */
+export const WAVE_LIFE = 0.9;
+/** How long the wave takes to run from the boss to the far end of the edge, seconds. */
+const WAVE_SPREAD = 0.35;
+/** How long each block lives once it starts, seconds. */
+const BLOCK_LIFE = WAVE_LIFE - WAVE_SPREAD;
+
+/**
+ * How far each of `n` blocks along a screen edge sticks out, `age` seconds after a landing, as a
+ * share of its full length (above 1 on the bounce). Blocks start next to `origin` (0 to 1 along
+ * the edge, where the boss is) and the wave runs outward both ways.
+ */
+export function edgeWave(age: number, n: number, origin: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) / n;
+    const local = age - Math.abs(u - origin) * WAVE_SPREAD;
+    const x = local / BLOCK_LIFE;
+    if (!(x > 0) || x >= 1) {
+      out.push(0);
+      continue;
+    }
+    // Spring out over the first 40%, hold, then drop away over the last half.
+    const fall = Math.max(0, (x - 0.5) / 0.5);
+    out.push(spring(x / 0.4) * (1 - fall * fall * (3 - 2 * fall)));
+  }
+  return out;
+}
+
+/** The edge waves alive at song time t: one per landing in the last WAVE_LIFE seconds, on the side landed on. */
+export function wavesAt(moves: readonly BossMove[], t: number): { side: Direction; age: number }[] {
+  const out: { side: Direction; age: number }[] = [];
+  for (const m of moves) {
+    const age = t - (m.at + m.dur);
+    if (age >= 0 && age < WAVE_LIFE) out.push({ side: m.to, age });
+  }
+  return out;
+}
