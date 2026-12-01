@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T02:31:43.551731+00:00",
+  "title": "Design System: The Drum Lich",
+  "extensions": {
+    "colorMeta": {
+      "danger-purple": {
+        "role": "primary",
+        "displayName": "Danger Purple"
+      },
+      "player-orange": {
+        "role": "secondary",
+        "displayName": "Player Orange"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Violet Ink"
+      }
+    },
+    "shadows": [
+      {
+        "name": "drawer",
+        "value": "-24px 0 48px rgb(0 0 0 / 0.45)",
+        "purpose": "Setup drawer over the arena."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Cards and drawer entering."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sheet",
+        "value": "860px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Go Button",
+      "kind": "button",
+      "refersTo": "button-go",
+      "description": "The player's action.",
+      "html": "<button class=\"ds-go\">Start fight</button>",
+      "css": ".ds-go{font:600 16px/1 Unbounded,system-ui,sans-serif;background:#ff8a1f;color:#0c0814;border:1px solid #ff8a1f;border-radius:4px;padding:16px 30px}.ds-go:hover{background:#ffa954}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The song is the boss",
+    "overview": "Flat shapes on violet black; purple threatens, orange answers, the beat moves everything.",
+    "keyCharacteristics": [
+      "Flat geometry",
+      "Two-colour rule",
+      "Song-time motion"
+    ],
+    "rules": [
+      {
+        "name": "Two colours, two sides",
+        "body": "Purple is the boss's, orange is the player's.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Drive motion from song time"
+    ],
+    "donts": [
+      "Glow, outlines, gradients"
+    ]
+  }
+}
