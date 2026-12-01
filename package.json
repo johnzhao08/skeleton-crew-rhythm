@@ -9,8 +9,9 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/engine && tsc -p apps/engine-lab",
-    "lab": "npm run dev -w @skeleton-crew/engine-lab"
+    "typecheck": "tsc -p packages/engine && tsc -p apps/engine-lab && tsc -p apps/cue-editor",
+    "lab": "npm run dev -w @skeleton-crew/engine-lab",
+    "editor": "npm run dev -w @skeleton-crew/cue-editor"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
