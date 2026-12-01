@@ -199,12 +199,33 @@ describe("edge waves", () => {
     expect(peak).toBeGreaterThan(1.05);
   });
 
-  it("are listed for each move that landed within the wave's life, on the side it landed", () => {
+  it("are sent once per attack the boss throws, starting as that attack leaves it", () => {
     const moves = bossMoves(fight);
     const land = moves[0]!.at + moves[0]!.dur;
-    expect(wavesAt(moves, land - 0.01)).toEqual([]);
-    expect(wavesAt(moves, land + 0.1)).toEqual([{ side: "left", age: expect.closeTo(0.1, 6) }]);
-    expect(wavesAt(moves, land + WAVE_LIFE + 0.01).map((w) => w.side)).not.toContain("left");
+    // The left slam leaves the boss as it lands on the left.
+    expect(wavesAt(fight, moves, land - 0.01).map((w) => w.side)).not.toContain("left");
+    expect(wavesAt(fight, moves, land + 0.1)).toContainEqual({ side: "left", age: expect.closeTo(0.1, 6) });
+    expect(wavesAt(fight, moves, land + WAVE_LIFE + 0.01).map((w) => w.side)).not.toContain("left");
+  });
+
+  it("send two waves for two attacks from the same side, one as each attack leaves", () => {
+    const moves = bossMoves(fight);
+    // Right slams at 12.5 s (leaves when the boss lands on the right) and 13.5 s (leaves at its warning, 12.5 s).
+    const land = moves[1]!.at + moves[1]!.dur;
+    const right = (t: number) => wavesAt(fight, moves, t).filter((w) => w.side === "right").map((w) => w.age);
+    expect(right(land + 0.05)).toEqual([expect.closeTo(0.05, 6)]);
+    expect(right(12.6)).toEqual([expect.closeTo(12.6 - land, 6), expect.closeTo(0.1, 6)]);
+    expect(right(12.5 + WAVE_LIFE + 0.01)).toEqual([]);
+  });
+
+  it("send no wave for an attack that comes in from the screen edge", () => {
+    // Two slams at once: the boss stands on one side; the other attack is not thrown by it.
+    const both = tl([["o1", "left"], ["o1", "right"]]);
+    const moves = bossMoves(both);
+    const sides = new Set<string>();
+    for (let t = 10; t < 14; t += 0.02) for (const w of wavesAt(both, moves, t)) sides.add(w.side);
+    expect(sides.size).toBe(1);
+    expect(sides.has(bossPlace(moves, 12).to)).toBe(true);
   });
 });
 
@@ -222,6 +243,12 @@ describe("attacks launch from the boss", () => {
     // The right slam's warning starts at 11.5 s, but the boss only leaves the left side at 12 s.
     const toRight = moves[1]!;
     expect(launchAt(moves, windupOf(11.75, "slam2"))).toBeCloseTo(toRight.at + toRight.dur, 6);
+  });
+
+  it("count the boss as on the slam's side even when it hops away the instant the slam strikes", () => {
+    // The left slam (12 s) leaves as the boss lands on the left; the boss leaves for the right at 12 s.
+    const toLeft = moves[0]!;
+    expect(launchAt(moves, windupOf(11.75, "slam1"))).toBeCloseTo(toLeft.at + toLeft.dur, 6);
   });
 
   it("start with the warning when the boss is already on that side", () => {
