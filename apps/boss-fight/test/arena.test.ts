@@ -3,7 +3,7 @@ import { createChart, CueTimeline, type Chart, type Marker } from "@skeleton-cre
 import { describe, expect, it } from "vitest";
 import { FIGHT, type Direction } from "../src/game.ts";
 import type { Score } from "@skeleton-crew/game";
-import { attacksAt, beatPulse, damageTaken, fightGrade, OUTRO_MS, outroProgress, shards } from "../src/visuals.ts";
+import { attacksAt, beatPulse, bossMoves, bossPlace, damageTaken, edgeWave, fightGrade, launchAt, OUTRO_MS, outroProgress, shards, spring, WAVE_LIFE, wavesAt } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
 const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
@@ -106,5 +106,157 @@ describe("damage taken and the fight grade", () => {
   it("gives no letter when the player falls, or before the fight is won", () => {
     expect(fightGrade(fight(1000, "lost"))).toBeNull();
     expect(fightGrade(fight(1000, "playing"))).toBeNull();
+  });
+});
+
+// Beats every 0.5 s from 10 s; a slam's warning starts two beats (1 s) before it.
+const moveChart = () =>
+  createChart(rec, {
+    beats: Array.from({ length: 13 }, (_, i) => beat(`b-${i}`, 10 + i * 0.5)),
+    onsets: [onset("o1", 12), onset("o2", 12.5), onset("o3", 13.5), onset("o4", 14)],
+  });
+const tl = (slams: [string, Direction][]) => new CueTimeline(FIGHT.load(withSlams(moveChart(), slams)).compiled.cues);
+/** Slams at 12 s left, 12.5 s right, 13.5 s right, 14 s up. */
+const fight = tl([["o1", "left"], ["o2", "right"], ["o3", "right"], ["o4", "up"]]);
+
+describe("boss movement", () => {
+
+  it("moves only when the next slam comes from a different side, starting from the top", () => {
+    const moves = bossMoves(fight);
+    expect(moves.map((m) => [m.from, m.to])).toEqual([["up", "left"], ["left", "right"], ["right", "up"]]);
+  });
+
+  it("leaves when that slam's warning starts, but not before the slam it is still throwing has struck", () => {
+    const [toLeft, toRight, toUp] = bossMoves(fight);
+    expect(toLeft!.at).toBeCloseTo(11, 6); // warning for 12 s starts at 11 s
+    expect(toRight!.at).toBeCloseTo(12, 6); // warning starts 11.5 s, but the left slam strikes at 12 s
+    expect(toUp!.at).toBeCloseTo(13.5, 6); // warning starts 13 s, the right slam strikes at 13.5 s
+  });
+
+  it("lands every move before the slam it moved for", () => {
+    const moves = bossMoves(fight);
+    const targets = [12, 12.5, 14];
+    moves.forEach((m, i) => {
+      expect(m.dur).toBeGreaterThan(0);
+      expect(m.at + m.dur).toBeLessThan(targets[i]!);
+    });
+  });
+
+  it("does not move for a slam on the side it already holds", () => {
+    expect(bossMoves(tl([["o1", "up"], ["o2", "up"]]))).toEqual([]);
+  });
+
+  it("never makes a zero-length hop for two slams at once on different sides", () => {
+    for (const m of bossMoves(tl([["o1", "left"], ["o1", "right"], ["o3", "down"]]))) expect(m.dur).toBeGreaterThan(0.05);
+  });
+
+  it("places the boss from song time alone: resting, mid-hop, then landed, the same after a seek", () => {
+    const moves = bossMoves(fight);
+    expect(bossPlace(moves, 10.5)).toEqual({ from: "up", to: "up", k: 1, landedAt: null });
+    const mid = bossPlace(moves, 11 + moves[0]!.dur / 2);
+    expect([mid.from, mid.to]).toEqual(["up", "left"]);
+    expect(mid.k).toBeGreaterThan(0);
+    expect(mid.k).toBeLessThan(1);
+    const landed = bossPlace(moves, 11.9);
+    expect(landed).toEqual({ from: "up", to: "left", k: 1, landedAt: 11 + moves[0]!.dur });
+    bossPlace(moves, 20);
+    expect(bossPlace(moves, 11.9)).toEqual(landed);
+    expect(bossPlace(moves, 20).to).toBe("up");
+  });
+});
+
+describe("spring", () => {
+  it("starts at 0, overshoots past 1 on the way, and settles exactly on 1", () => {
+    expect(spring(-1)).toBe(0);
+    expect(spring(0)).toBeCloseTo(0, 9);
+    expect(spring(1)).toBe(1);
+    expect(spring(3)).toBe(1);
+    const peak = Math.max(...Array.from({ length: 99 }, (_, i) => spring((i + 1) / 100)));
+    expect(peak).toBeGreaterThan(1.05);
+  });
+});
+
+describe("edge waves", () => {
+  it("are flat before the landing and after the wave ends", () => {
+    expect(edgeWave(-0.01, 12, 0.5).every((x) => x === 0)).toBe(true);
+    expect(edgeWave(WAVE_LIFE, 12, 0.5).every((x) => x === 0)).toBe(true);
+    expect(edgeWave(WAVE_LIFE, 12, 0.5).length).toBe(12);
+  });
+
+  it("start next to the boss and spread outward along the edge", () => {
+    const early = edgeWave(0.05, 12, 0.5);
+    expect(early[5]!).toBeGreaterThan(0);
+    expect(early[0]).toBe(0);
+    expect(early[11]).toBe(0);
+    const sideways = edgeWave(0.05, 12, 0);
+    expect(sideways[0]!).toBeGreaterThan(0);
+    expect(sideways[11]).toBe(0);
+  });
+
+  it("bounce: some block springs out past its full length", () => {
+    let peak = 0;
+    for (let a = 0; a < WAVE_LIFE; a += 0.005) peak = Math.max(peak, ...edgeWave(a, 12, 0.5));
+    expect(peak).toBeGreaterThan(1.05);
+  });
+
+  it("are sent once per attack the boss throws, starting as that attack leaves it", () => {
+    const moves = bossMoves(fight);
+    const land = moves[0]!.at + moves[0]!.dur;
+    // The left slam leaves the boss as it lands on the left.
+    expect(wavesAt(fight, moves, land - 0.01).map((w) => w.side)).not.toContain("left");
+    expect(wavesAt(fight, moves, land + 0.1)).toContainEqual({ side: "left", age: expect.closeTo(0.1, 6) });
+    expect(wavesAt(fight, moves, land + WAVE_LIFE + 0.01).map((w) => w.side)).not.toContain("left");
+  });
+
+  it("send two waves for two attacks from the same side, one as each attack leaves", () => {
+    const moves = bossMoves(fight);
+    // Right slams at 12.5 s (leaves when the boss lands on the right) and 13.5 s (leaves at its warning, 12.5 s).
+    const land = moves[1]!.at + moves[1]!.dur;
+    const right = (t: number) => wavesAt(fight, moves, t).filter((w) => w.side === "right").map((w) => w.age);
+    expect(right(land + 0.05)).toEqual([expect.closeTo(0.05, 6)]);
+    expect(right(12.6)).toEqual([expect.closeTo(12.6 - land, 6), expect.closeTo(0.1, 6)]);
+    expect(right(12.5 + WAVE_LIFE + 0.01)).toEqual([]);
+  });
+
+  it("send no wave for an attack that comes in from the screen edge", () => {
+    // Two slams at once: the boss stands on one side; the other attack is not thrown by it.
+    const both = tl([["o1", "left"], ["o1", "right"]]);
+    const moves = bossMoves(both);
+    const sides = new Set<string>();
+    for (let t = 10; t < 14; t += 0.02) for (const w of wavesAt(both, moves, t)) sides.add(w.side);
+    expect(sides.size).toBe(1);
+    expect(sides.has(bossPlace(moves, 12).to)).toBe(true);
+  });
+});
+
+describe("attacks launch from the boss", () => {
+  const moves = bossMoves(fight);
+  const windupOf = (t: number, id: string) => attacksAt(fight, t).find((a) => a.id === id)!;
+
+  it("give each attack its slam time and warning start", () => {
+    const a = windupOf(11.75, "slam2");
+    expect(a.at).toBeCloseTo(12.5, 6);
+    expect(a.from).toBeCloseTo(11.5, 6);
+  });
+
+  it("start the moment the boss has landed on that side, when it arrives after the warning starts", () => {
+    // The right slam's warning starts at 11.5 s, but the boss only leaves the left side at 12 s.
+    const toRight = moves[1]!;
+    expect(launchAt(moves, windupOf(11.75, "slam2"))).toBeCloseTo(toRight.at + toRight.dur, 6);
+  });
+
+  it("count the boss as on the slam's side even when it hops away the instant the slam strikes", () => {
+    // The left slam (12 s) leaves as the boss lands on the left; the boss leaves for the right at 12 s.
+    const toLeft = moves[0]!;
+    expect(launchAt(moves, windupOf(11.75, "slam1"))).toBeCloseTo(toLeft.at + toLeft.dur, 6);
+  });
+
+  it("start with the warning when the boss is already on that side", () => {
+    // The second right slam (13.5 s) warns from 12.5 s; the boss has stood on the right since about 12.3 s.
+    expect(launchAt(moves, windupOf(13, "slam3"))).toBeCloseTo(12.5, 6);
+  });
+
+  it("always launch before the slam, so the attack still reaches the player on the beat", () => {
+    for (const t of [11.2, 11.75, 12.9, 13.6]) for (const a of attacksAt(fight, t)) expect(launchAt(moves, a)).toBeLessThan(a.at);
   });
 });
