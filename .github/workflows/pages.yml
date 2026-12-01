@@ -14,6 +14,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  benchmarks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --no-file-parallelism -t '4-minute 44.1 kHz 128 BPM track analyzes|hashes 10 MB in under 2 s'
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -23,7 +34,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm test -- --no-file-parallelism
+      - run: npm test -- --no-file-parallelism -t '^(?!.*(?:4-minute 44.1 kHz 128 BPM track analyzes|hashes 10 MB in under 2 s))'
       - run: npm run typecheck
       - name: Build games and starter
         run: |

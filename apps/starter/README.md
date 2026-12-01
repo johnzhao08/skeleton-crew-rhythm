@@ -25,7 +25,7 @@ Open `src/game.ts` and change `withinMs` on a grade. For example, to make perfec
 { name: "perfect", withinMs: 60, points: 300 },
 ```
 
-Save, and the dev server reloads with the new window. A press takes the first grade whose window fits its timing error, so keep grades ordered from tightest to widest. The engine never counts a press more than 150 ms off as a hit, so a window wider than 150 ms changes nothing. Run `npm test` afterwards: the grade test in `test/starter.test.ts` expects the shipped windows (40, 90 and 150 ms), so update it when you change them on purpose.
+Save, and the dev server reloads with the new window. A press takes the first grade whose window fits its timing error, so keep grades ordered from tightest to widest. The last grade is also the fallback for any accepted hit. Lowering its window does not turn those presses into misses. The engine never counts a press more than 150 ms off as a hit, so a window wider than 150 ms changes nothing. Run `npm test` afterwards: the grade test in `test/starter.test.ts` expects the shipped windows (40, 90 and 150 ms), so update it when you change them on purpose.
 
 ## Next steps
 
