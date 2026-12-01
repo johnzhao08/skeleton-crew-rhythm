@@ -18,7 +18,7 @@
         <canvas id="arena"></canvas>
         <div class="row between">
           <div class="row">
-            <button id="start" disabled>Start fight</button>
+            <button id="start" class="primary" disabled>Start fight</button>
             <button id="stop" disabled>Stop</button>
             <span class="muted small">Parry with <kbd>Space</kbd>, <kbd>J</kbd> or <kbd>F</kbd>.</span>
           </div>
@@ -50,6 +50,7 @@
           <h2>Results</h2>
           <div id="outcome" class="outcome"></div>
           <table id="results"><thead><tr><th>slam</th><th>chart s</th><th>verdict</th><th>error ms</th><th>effect</th></tr></thead><tbody></tbody></table>
+          <div id="results-empty" class="empty">Start a fight to see each slam judged here.</div>
           <h3>Replay with a simulated render hitch</h3>
           <div class="row">
             <label>Hitch <input id="hitch-ms" type="number" value="300" min="50" max="2000" step="50" /> ms</label>
