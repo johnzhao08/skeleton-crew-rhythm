@@ -9,8 +9,9 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/editor && tsc -p apps/boss-fight",
-    "game": "npm run dev -w @skeleton-crew/boss-fight"
+    "typecheck": "tsc -p packages/engine && tsc -p packages/editor && tsc -p apps/boss-fight && tsc -p apps/lane-game",
+    "game": "npm run dev -w @skeleton-crew/boss-fight",
+    "lanes": "npm run dev -w @skeleton-crew/lane-game"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
