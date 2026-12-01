@@ -3,63 +3,96 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
     <title>The Drum Lich · Skeleton Crew</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%227%22 r=%226%22 fill=%22%23efe8d6%22/%3E%3Ccircle cx=%225.5%22 cy=%226.5%22 r=%221.5%22 fill=%22%23d8434f%22/%3E%3Ccircle cx=%2210.5%22 cy=%226.5%22 r=%221.5%22 fill=%22%23d8434f%22/%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%230c0814%22/%3E%3Cpath d=%22M8 1.5l1.6 3.6 3.9-.6-2.3 3.2 2.3 3.2-3.9-.6L8 14.5l-1.6-3.6-3.9.6 2.3-3.2-2.3-3.2 3.9.6z%22 fill=%22%238f45ff%22/%3E%3Crect x=%226.5%22 y=%226.5%22 width=%223%22 height=%223%22 fill=%22%23ff8a1f%22/%3E%3C/svg%3E" />
+    <link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <header>
-      <h1>The Drum Lich</h1>
-      <p class="sub">Parry each attack from the side it comes from. Music: <a href="https://opengameart.org/content/the-9th-circle">“The 9th Circle” by Joth</a> (CC0).</p>
-      <div id="status" class="mono small muted"></div>
+    <canvas id="arena" aria-label="Arena: the boss sends attacks along four lanes toward your block"></canvas>
+
+    <header class="topbar">
+      <p class="credit">Music: <a href="https://opengameart.org/content/the-9th-circle">“The 9th Circle” by Joth</a> · CC0</p>
+      <div class="topbar-actions">
+        <button id="stop" class="ghost" hidden>Stop fight</button>
+        <button id="panel-toggle" class="ghost" aria-expanded="false" aria-controls="panel">Setup</button>
+      </div>
     </header>
-    <main>
-      <section class="card arena-card">
-        <canvas id="arena"></canvas>
-        <div class="row between">
-          <div class="row">
-            <button id="start" class="primary" disabled>Start fight</button>
-            <button id="stop" disabled>Stop</button>
-            <span class="muted small">Parry with the arrow key (or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>) for the side each attack comes from.</span>
-          </div>
-          <div class="row">
-            <label class="file">Load chart from the editor… <input id="chart-file" type="file" accept="application/json,.json" /></label>
-            <button id="chart-default" disabled>Use bundled encounter</button>
-          </div>
+
+    <section id="title-card" class="stage-card" aria-labelledby="title">
+      <h1 id="title">The Drum Lich</h1>
+      <p class="lede">Purple lanes fill toward you on the beat. Press the arrow for that side as the lane reaches you.</p>
+      <div class="keys" aria-label="Controls: arrow keys or W A S D">
+        <span class="key k-up"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3l5 7H3z" /></svg><b>W</b></span>
+        <span class="key k-left"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8l7-5v10z" /></svg><b>A</b></span>
+        <span class="key k-down"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13L3 6h10z" /></svg><b>S</b></span>
+        <span class="key k-right"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8l-7 5V3z" /></svg><b>D</b></span>
+      </div>
+      <button id="start" class="go" disabled>Start fight</button>
+      <p id="chart-info" class="fine"></p>
+      <p id="status" class="fine"></p>
+    </section>
+
+    <section id="end-card" class="stage-card" hidden aria-live="polite">
+      <p id="outcome" class="outcome"></p>
+      <dl id="tally" class="tally"></dl>
+      <div class="row">
+        <button id="again" class="go">Fight again</button>
+        <button id="see-results" class="ghost">Every attack</button>
+      </div>
+    </section>
+
+    <div id="notice" class="notice" role="status" hidden></div>
+
+    <aside id="panel" class="panel" hidden aria-label="Setup">
+      <div class="panel-head">
+        <h2>Setup</h2>
+        <button id="panel-close" class="ghost" aria-label="Close setup">Close</button>
+      </div>
+
+      <section>
+        <h3>Calibration</h3>
+        <p class="help">Tap <kbd>Space</kbd> on each of 16 clicks, then adjust by hand if parries still feel early or late. Calibration changes how your presses and the visuals line up with the song. The attack times in the chart never change.</p>
+        <div class="row">
+          <label class="field">Setup <input id="setup" size="12" /></label>
+          <button id="tap-start">Tap test</button>
+          <button id="tap-stop" disabled>Stop</button>
         </div>
-        <div id="chart-info" class="mono small muted"></div>
-        <div id="notice" class="notice" hidden></div>
+        <div id="tap-result" class="readout"></div>
+        <label class="slider">Input offset <input id="in-off" type="range" min="-200" max="200" value="0" /> <output id="in-off-v">0 ms</output></label>
+        <label class="slider">Visual offset <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
+        <div class="row"><button id="cal-save">Save for this setup</button><span id="cal-status" class="fine"></span></div>
       </section>
 
-      <div class="grid">
-        <section class="card">
-          <h2>Calibration</h2>
-          <p class="help">Tap <kbd>Space</kbd> on each of 16 clicks. Then adjust by hand if parries still feel early or late. Calibration changes how your presses and the visuals line up with the song; the slam times in the chart never change.</p>
-          <div class="row">
-            <label>Setup <input id="setup" size="14" /></label>
-            <button id="tap-start">Tap test</button>
-            <button id="tap-stop" disabled>Stop</button>
-          </div>
-          <div id="tap-result" class="mono small"></div>
-          <label class="slider">Input offset <input id="in-off" type="range" min="-200" max="200" value="0" /> <span id="in-off-v" class="mono">0 ms</span></label>
-          <label class="slider">Visual offset <input id="vis-off" type="range" min="-200" max="200" value="0" /> <span id="vis-off-v" class="mono">0 ms</span></label>
-          <div class="row"><button id="cal-save">Save for this setup</button><span id="cal-status" class="muted small"></span></div>
-        </section>
+      <section>
+        <h3>Chart</h3>
+        <div class="row">
+          <label class="file">Load chart from the editor <input id="chart-file" type="file" accept="application/json,.json" /></label>
+          <button id="chart-default" disabled>Use bundled encounter</button>
+        </div>
+      </section>
 
-        <section class="card">
-          <h2>Results</h2>
-          <div id="outcome" class="outcome"></div>
-          <table id="results"><thead><tr><th>slam</th><th>chart s</th><th>verdict</th><th>error ms</th><th>effect</th></tr></thead><tbody></tbody></table>
-          <div id="results-empty" class="empty">Start a fight to see each slam judged here.</div>
-          <h3>Replay with a simulated render hitch</h3>
-          <div class="row">
-            <label>Hitch <input id="hitch-ms" type="number" value="300" min="50" max="2000" step="50" /> ms</label>
-            <button id="replay" disabled>Replay last fight</button>
-          </div>
-          <div id="replay-summary" class="small"></div>
-        </section>
-      </div>
-    </main>
+      <section id="results-section">
+        <h3>Every attack</h3>
+        <div class="table-wrap">
+          <table id="results"><thead><tr><th>attack</th><th>from</th><th>chart s</th><th>verdict</th><th>error ms</th><th>effect</th></tr></thead><tbody></tbody></table>
+        </div>
+        <p id="results-empty" class="fine">Finish a fight to see each attack judged here.</p>
+      </section>
+
+      <section>
+        <h3>Replay with a simulated render hitch</h3>
+        <div class="row">
+          <label class="field">Hitch <input id="hitch-ms" type="number" value="300" min="50" max="2000" step="50" /> ms</label>
+          <button id="replay" disabled>Replay last fight</button>
+        </div>
+        <div id="replay-summary" class="readout"></div>
+      </section>
+
+      <p class="fine">Type: Unbounded and Martian Mono, SIL Open Font License.</p>
+    </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
