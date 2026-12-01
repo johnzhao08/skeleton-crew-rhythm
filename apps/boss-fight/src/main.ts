@@ -29,17 +29,16 @@ import {
 import { encodeWav, generateDemoTrack } from "@skeleton-crew/engine/fixtures";
 import { applyJudgement, feedbackText, finishCombat, newCombat, type CombatEvent, type CombatState } from "./combat.ts";
 import bundled from "./encounter.chart.json" with { type: "json" };
-import { loadEncounter, PARRY_LANE, slamDamage, type Encounter } from "./encounter.ts";
+import { DIRECTION_KEYS, loadEncounter, slamDamage, type Direction, type Encounter } from "./encounter.ts";
 import { drawArena } from "./render.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
 const fmt = (t: number, d = 3) => (Number.isFinite(t) ? t.toFixed(d) : "—");
-const PARRY_KEYS = new Set(["Space", "KeyJ", "KeyF"]);
 
 const ctx = new AudioContext({ latencyHint: "interactive" });
 const runtime = new RhythmRuntime(ctx, {
-  judgement: { keyLanes: { Space: PARRY_LANE, KeyJ: PARRY_LANE, KeyF: PARRY_LANE } },
+  judgement: { keyLanes: DIRECTION_KEYS },
   interruptions: new InterruptionWatcher({ document, ctx }),
   pauseOnInterrupt: true,
 });
@@ -60,6 +59,7 @@ let fight: Fight | null = null;
 let combat: CombatState | null = null;
 let feedback: { text: string; verdict: Verdict; at: number } | null = null;
 let pressAt = -Infinity;
+let pressDir: Direction | null = null;
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; cal: Calibration } | null = null;
 
 // ---------- Track and chart ----------
@@ -306,17 +306,23 @@ function showStatus(): void {
 }
 
 // ---------- Input ----------
+// Space taps the calibration clicks. Arrow keys and WASD parry, each in its own direction.
 window.addEventListener("keydown", (e) => {
-  if (!PARRY_KEYS.has(e.code)) return;
+  const dir = Object.hasOwn(DIRECTION_KEYS, e.code) ? DIRECTION_KEYS[e.code]! : null;
   const el = e.target as HTMLElement;
   if (el.tagName === "INPUT" && (el as HTMLInputElement).type !== "range") return;
+  if (e.code === "Space" && tapTest) {
+    e.preventDefault();
+    if (!e.repeat) tapTest.tap(e.timeStamp);
+    return;
+  }
+  if (!dir || !fight) return;
   e.preventDefault();
   if (e.repeat) return;
-  if (tapTest) return tapTest.tap(e.timeStamp);
-  if (!fight) return;
   // Judged from the event's own timestamp, whenever this handler happens to run.
   runtime.press(e.code, e.timeStamp);
   pressAt = performance.now();
+  pressDir = dir;
 });
 
 // ---------- Frame loop ----------
@@ -331,8 +337,8 @@ function frame(): void {
     if (f.judgement.final.length) renderResults(fight);
     if (fight.combat.outcome !== "fighting") endFight("ended");
   }
-  const prompt = fight ? null : encounter ? "Press Start fight, then parry on each snare" : null;
-  drawArena($<HTMLCanvasElement>("arena"), { t: f.visual, timeline, combat, feedback, pressAt, now: performance.now(), prompt });
+  const prompt = fight ? null : encounter ? "Press Start fight, then parry each attack with the arrow key it comes from" : null;
+  drawArena($<HTMLCanvasElement>("arena"), { t: f.visual, timeline, combat, feedback, pressAt, pressDir, now: performance.now(), prompt });
   requestAnimationFrame(frame);
 }
 
