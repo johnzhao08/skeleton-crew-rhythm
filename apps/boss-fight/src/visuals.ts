@@ -42,6 +42,10 @@ export interface Attack {
   state: "windup" | "strike";
   /** 0 to 1 through the windup or the strike. */
   progress: number;
+  /** Song time of the slam, seconds. */
+  at: number;
+  /** Song time its warning starts, seconds; the slam time if it has none. */
+  from: number;
 }
 
 /**
@@ -55,9 +59,10 @@ export function attacksAt(timeline: CueTimeline, t: number): Attack[] {
     if (cue.kind !== "slam") continue;
     if (cue.start > t) {
       const w = warnings.find((a) => Math.abs(a.cue.end - cue.start) < 1e-9);
-      if (w) out.push({ id: cue.id, direction: slamDirection(cue), state: "windup", progress: w.progress });
+      if (w) out.push({ id: cue.id, direction: slamDirection(cue), state: "windup", progress: w.progress, at: cue.start, from: w.cue.start });
     } else if (t - cue.start < STRIKE) {
-      out.push({ id: cue.id, direction: slamDirection(cue), state: "strike", progress: (t - cue.start) / STRIKE });
+      const w = timeline.cues.find((c) => c.kind === "warning" && Math.abs(c.end - cue.start) < 1e-9);
+      out.push({ id: cue.id, direction: slamDirection(cue), state: "strike", progress: (t - cue.start) / STRIKE, at: cue.start, from: w ? w.start : cue.start });
     }
   }
   return out;
@@ -358,4 +363,14 @@ export function wavesAt(moves: readonly BossMove[], t: number): { side: Directio
     if (age >= 0 && age < WAVE_LIFE) out.push({ side: m.to, age });
   }
   return out;
+}
+
+/**
+ * When an attack leaves the boss: its warning start, or the moment the boss lands on the
+ * attack's side if it gets there later. Always before the slam, since every hop lands before it.
+ */
+export function launchAt(moves: readonly BossMove[], attack: Pick<Attack, "direction" | "at" | "from">): number {
+  const place = bossPlace(moves, attack.at);
+  if (!attack.direction || place.to !== attack.direction || place.landedAt === null) return attack.from;
+  return Math.max(attack.from, place.landedAt);
 }

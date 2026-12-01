@@ -1,7 +1,7 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { Score } from "@skeleton-crew/game";
 import type { Direction } from "./game.ts";
-import { attacksAt, beatPulse, bossMoves, bossPlace, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, punch, shards, songProgress, spring, wavesAt, type Attack, type BossMove, type Hit } from "./visuals.ts";
+import { attacksAt, beatPulse, bossMoves, bossPlace, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, launchAt, punch, shards, songProgress, spring, wavesAt, type Attack, type BossMove, type Hit } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -169,28 +169,45 @@ function laneRect(G: Geometry, dir: Direction): { x: number; y: number; w: numbe
   }
 }
 
-/** The part of a lane covered from its screen edge to `frac` of the way to the player. */
-function fromEdge(r: ReturnType<typeof laneRect>, dir: Direction, frac: number): [number, number, number, number] {
-  const f = Math.max(0, Math.min(1, frac));
-  if (dir === "up") return [r.x, r.y, r.w, r.h * f];
-  if (dir === "down") return [r.x, r.y + r.h * (1 - f), r.w, r.h * f];
-  if (dir === "left") return [r.x, r.y, r.w * f, r.h];
-  return [r.x + r.w * (1 - f), r.y, r.w * f, r.h];
+/** The part of a lane between `a` and `b`, measured from its screen edge toward the player. */
+function span(r: ReturnType<typeof laneRect>, dir: Direction, a: number, b: number): [number, number, number, number] {
+  const lo = Math.max(0, Math.min(r.len, a));
+  const hi = Math.max(lo, Math.min(r.len, b));
+  if (dir === "up") return [r.x, r.y + lo, r.w, hi - lo];
+  if (dir === "down") return [r.x, r.y + r.h - hi, r.w, hi - lo];
+  if (dir === "left") return [r.x + lo, r.y, hi - lo, r.h];
+  return [r.x + r.w - hi, r.y, hi - lo, r.h];
 }
 
-function drawAttack(g: CanvasRenderingContext2D, G: Geometry, a: Attack, verdict: Verdict | undefined): void {
+/** How far the boss's resting spot on a side is from that screen edge, along the lane. */
+function stationDepth(G: Geometry, dir: Direction): number {
+  const [x, y] = station(G, dir);
+  return dir === "up" ? y : dir === "down" ? G.h - y : dir === "left" ? x : G.w - x;
+}
+
+/**
+ * An attack. Its lane shows faintly from the warning, but the fill only leaves once the boss
+ * stands on that side, growing out of the boss's body so its leading edge meets you on the slam.
+ * An attack from a side the boss is not on (two at once) comes in from the screen edge.
+ */
+function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly BossMove[], t: number, a: Attack, verdict: Verdict | undefined): void {
   const dir = a.direction ?? "up";
   const r = laneRect(G, dir);
+  const fromBoss = a.direction !== null && bossPlace(moves, a.at).to === dir;
+  const origin = fromBoss ? stationDepth(G, dir) : 0;
   if (a.state === "windup") {
-    const p = a.progress;
-    g.fillStyle = alpha(PURPLE, 0.1 + 0.1 * p);
+    g.fillStyle = alpha(PURPLE, 0.06 + 0.08 * a.progress);
     g.fillRect(r.x, r.y, r.w, r.h);
+    const launch = launchAt(moves, a);
+    if (t < launch) return;
+    const f = Math.min(1, (t - launch) / Math.max(1e-6, a.at - launch));
+    const front = origin + (r.len - origin) * f;
+    const [x, y, w, h] = span(r, dir, origin, front);
     g.fillStyle = alpha(PURPLE, 0.55);
-    g.fillRect(...fromEdge(r, dir, p));
+    g.fillRect(x, y, w, h);
     // The leading edge: where the fill will meet you on the beat.
     const [dx, dy] = STEP[dir];
     const edge = 6 * G.s;
-    const [x, y, w, h] = fromEdge(r, dir, p);
     g.fillStyle = PURPLE_HI;
     if (dx) g.fillRect(dx < 0 ? x + w - edge : x, y, edge, h);
     if (dy) g.fillRect(x, dy < 0 ? y + h - edge : y, w, edge);
@@ -200,7 +217,7 @@ function drawAttack(g: CanvasRenderingContext2D, G: Geometry, a: Attack, verdict
   const parried = verdict !== undefined && verdict !== "miss";
   if (!parried) {
     g.fillStyle = alpha(PURPLE, 1 - p * p);
-    g.fillRect(r.x, r.y, r.w, r.h);
+    g.fillRect(...span(r, dir, origin, r.len));
     return;
   }
   // A parry throws an orange bolt from the player back to the boss.
@@ -414,7 +431,7 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   }
 
   if (!v.reducedMotion && !outro) for (const wave of wavesAt(moves, v.t)) drawWave(g, G, wave.side, wave.age);
-  for (const a of attacks) drawAttack(g, G, a, v.verdicts.get(a.id));
+  for (const a of attacks) drawAttack(g, G, moves, v.t, a, v.verdicts.get(a.id));
   if (outro?.kind === "won") drawBossDeath(g, G, outro.progress, v.reducedMotion);
   else {
     // Draw the boss at the origin inside its squash and stretch, which keeps its area.
