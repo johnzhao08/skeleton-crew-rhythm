@@ -7,7 +7,7 @@ import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import bundled from "./encounter.chart.json" with { type: "json" };
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { OUTRO_MS, outroProgress, slamDirection } from "./visuals.ts";
+import { fightGrade, OUTRO_MS, outroProgress, slamDirection } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -116,6 +116,9 @@ function endFight(reason: "ended" | "stopped"): void {
   const o = score.outcome;
   $("outcome").textContent = o === "won" ? "The Drum Lich falls." : o === "lost" ? "You shattered." : "Fight stopped.";
   $("outcome").className = `outcome ${o}`;
+  const grade = fightGrade(score);
+  $("grade").hidden = grade === null;
+  $("grade").textContent = grade ?? "";
   renderTally();
   renderResults();
   if (o === "won" || o === "lost") {

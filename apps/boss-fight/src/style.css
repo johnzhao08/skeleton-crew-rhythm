@@ -143,6 +143,9 @@ h1 {
 .outcome { margin: 0; font: 800 clamp(36px, 4.4vw, 64px)/0.95 var(--display); letter-spacing: -0.03em; text-wrap: balance; }
 .outcome.won { color: var(--orange); }
 .outcome.lost { color: var(--purple-hi); }
+.result { display: flex; align-items: center; gap: 22px; }
+.grade { margin: 0; font: 900 clamp(72px, 8vw, 120px)/0.85 var(--display); letter-spacing: -0.04em; color: var(--orange); }
+.grade[hidden] { display: none; }
 .tally { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 28px; margin: 0; }
 .tally dt { font: 500 11px var(--mono); color: var(--mute); text-transform: lowercase; }
 .tally dd { margin: 0; font: 700 28px/1 var(--display); grid-row: 2; font-variant-numeric: tabular-nums; }
