@@ -65,3 +65,34 @@ export function judgeAtFrameTime(
 }
 
 export { classify };
+
+/**
+ * Replay a run's presses with and without a render hitch of `hitchMs` just before the
+ * first press. Timestamp judging should give `identical === total`; `changed` counts
+ * verdicts that frame-time judging would change. Null for a run with no presses.
+ */
+export function compareHitch(
+  run: { targets: readonly Target[]; inputs: readonly RawInput[]; startMs: number; endMs: number; calibration: Calibration },
+  hitchMs: number,
+): { presses: number; total: number; identical: number; changed: number } | null {
+  const presses = run.inputs.filter((i) => i.type !== "release");
+  if (!presses.length) return null;
+  // During one run, heard song time is affine in the timestamp: heard = ms / 1000 + k.
+  const ks = presses.map((i) => i.heard - i.timestamp / 1000).sort((a, b) => a - b);
+  const k = ks[ks.length >> 1]!;
+  const heardAt = (ms: number) => ms / 1000 + k;
+  const from = Math.min(run.startMs, ...presses.map((i) => i.timestamp)) - 100;
+  const to = run.endMs + 500;
+  const hitch = { atMs: presses[0]!.timestamp - 30, durationMs: hitchMs };
+  const smooth = replayWithFrames(run.targets, presses, makeFrames(from, to), heardAt, run.calibration);
+  const hitched = replayWithFrames(run.targets, presses, makeFrames(from, to, { hitch }), heardAt, run.calibration);
+  const frameTime = judgeAtFrameTime(run.targets, presses, makeFrames(from, to, { hitch }), heardAt, run.calibration);
+  const same = (a: Judgement, b: Judgement | undefined) =>
+    !!b && a.verdict === b.verdict && (a.errorMs === b.errorMs || (Number.isNaN(a.errorMs) && Number.isNaN(b.errorMs)));
+  return {
+    presses: presses.length,
+    total: smooth.length,
+    identical: smooth.filter((j) => same(j, hitched.find((x) => x.targetId === j.targetId))).length,
+    changed: smooth.filter((j) => frameTime.find((x) => x.targetId === j.targetId)?.verdict !== j.verdict).length,
+  };
+}
