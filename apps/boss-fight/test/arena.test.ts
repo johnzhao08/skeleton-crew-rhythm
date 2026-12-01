@@ -2,7 +2,8 @@ import { placeHit } from "@skeleton-crew/editor";
 import { createChart, CueTimeline, type Chart, type Marker } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
 import { FIGHT, type Direction } from "../src/game.ts";
-import { attacksAt, beatPulse, OUTRO_MS, outroProgress, shards } from "../src/visuals.ts";
+import type { Score } from "@skeleton-crew/game";
+import { attacksAt, beatPulse, damageTaken, fightGrade, OUTRO_MS, outroProgress, shards } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
 const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
@@ -74,5 +75,36 @@ describe("shards", () => {
     expect(a).toEqual(shards(5));
     expect(a.length).toBe(16);
     for (const p of a) expect(Math.hypot(p.vx, p.vy)).toBeGreaterThan(0);
+  });
+});
+
+describe("damage taken and the fight grade", () => {
+  /** A finished fight where the boss took `dealt` of `max` damage. */
+  const fight = (dealt: number, outcome: Score["outcome"], max = 1000): Score => ({
+    ...FIGHT.newScore([max]),
+    foe: { hp: max - dealt, max },
+    outcome,
+  });
+
+  it("counts the damage the boss has taken so far", () => {
+    expect(damageTaken(fight(0, "playing"))).toBe(0);
+    expect(damageTaken(fight(372, "playing"))).toBe(372);
+  });
+
+  it("grades a win by the share of the most damage the boss could take", () => {
+    const cases: [number, string][] = [
+      [1000, "S"], [950, "S"], [949, "A+"], [900, "A+"], [850, "A"], [800, "A-"],
+      [750, "B+"], [700, "B"], [650, "B-"], [649, "C+"],
+    ];
+    for (const [dealt, letter] of cases) expect(fightGrade(fight(dealt, "won")), `${dealt}`).toBe(letter);
+  });
+
+  it("gives every win at least a C+, even one that barely scratched the boss", () => {
+    expect(fightGrade(fight(0, "won"))).toBe("C+");
+  });
+
+  it("gives no letter when the player falls, or before the fight is won", () => {
+    expect(fightGrade(fight(1000, "lost"))).toBeNull();
+    expect(fightGrade(fight(1000, "playing"))).toBeNull();
   });
 });
