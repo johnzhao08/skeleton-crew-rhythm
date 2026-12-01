@@ -1,0 +1,1488 @@
+{
+  "format": "skeleton-crew.chart",
+  "version": 1,
+  "title": "The Drum Lich",
+  "recording": {
+    "name": "demo-percussion.wav",
+    "sha256": "24045d22f62ef9586fd242a65289230d549281b17790e9b6f1d1f51d735cf6fd",
+    "byteLength": 2340896,
+    "duration": 26.540272,
+    "sampleRate": 44100,
+    "frames": 1170426
+  },
+  "beats": [
+    {
+      "id": "b-0001",
+      "kind": "beat",
+      "time": 0.440715,
+      "strength": 0.756206,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0002",
+      "kind": "beat",
+      "time": 1.040599,
+      "strength": 0.891099,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0003",
+      "kind": "beat",
+      "time": 1.640482,
+      "strength": 0.484894,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0004",
+      "kind": "beat",
+      "time": 2.240366,
+      "strength": 1,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0005",
+      "kind": "beat",
+      "time": 2.840249,
+      "strength": 0.668184,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0006",
+      "kind": "beat",
+      "time": 3.440132,
+      "strength": 0.637031,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0007",
+      "kind": "beat",
+      "time": 4.040016,
+      "strength": 0.835951,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0008",
+      "kind": "beat",
+      "time": 4.639899,
+      "strength": 0.79507,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0009",
+      "kind": "beat",
+      "time": 5.239783,
+      "strength": 0.631239,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0010",
+      "kind": "beat",
+      "time": 5.839666,
+      "strength": 0.974196,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0011",
+      "kind": "beat",
+      "time": 6.439549,
+      "strength": 0.544624,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0012",
+      "kind": "beat",
+      "time": 7.039433,
+      "strength": 0.814034,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0013",
+      "kind": "beat",
+      "time": 7.639316,
+      "strength": 0.72791,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0014",
+      "kind": "beat",
+      "time": 8.239199,
+      "strength": 0.649331,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0015",
+      "kind": "beat",
+      "time": 8.839083,
+      "strength": 0.92891,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0016",
+      "kind": "beat",
+      "time": 9.571375,
+      "strength": 0.25351,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0017",
+      "kind": "beat",
+      "time": 10.040133,
+      "strength": 0.258199,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0018",
+      "kind": "beat",
+      "time": 10.50889,
+      "strength": 0.816109,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0019",
+      "kind": "beat",
+      "time": 10.977648,
+      "strength": 0.751015,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0020",
+      "kind": "beat",
+      "time": 11.446406,
+      "strength": 0.906781,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0021",
+      "kind": "beat",
+      "time": 11.915163,
+      "strength": 0.518462,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0022",
+      "kind": "beat",
+      "time": 12.383921,
+      "strength": 0.813524,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0023",
+      "kind": "beat",
+      "time": 12.852679,
+      "strength": 0.366092,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0024",
+      "kind": "beat",
+      "time": 13.321436,
+      "strength": 0.893495,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0025",
+      "kind": "beat",
+      "time": 13.790194,
+      "strength": 0.521163,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0026",
+      "kind": "beat",
+      "time": 14.258952,
+      "strength": 0.78075,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0027",
+      "kind": "beat",
+      "time": 14.72771,
+      "strength": 0.770648,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0028",
+      "kind": "beat",
+      "time": 15.196467,
+      "strength": 0.910025,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0029",
+      "kind": "beat",
+      "time": 15.665225,
+      "strength": 0.508176,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0030",
+      "kind": "beat",
+      "time": 16.133983,
+      "strength": 0.823157,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0031",
+      "kind": "beat",
+      "time": 16.60274,
+      "strength": 0.343778,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0032",
+      "kind": "beat",
+      "time": 17.071498,
+      "strength": 0.899097,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0033",
+      "kind": "beat",
+      "time": 17.540256,
+      "strength": 0.511604,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0034",
+      "kind": "beat",
+      "time": 18.009013,
+      "strength": 0.815901,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0035",
+      "kind": "beat",
+      "time": 18.477771,
+      "strength": 0.795537,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0036",
+      "kind": "beat",
+      "time": 18.946529,
+      "strength": 0.923824,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0037",
+      "kind": "beat",
+      "time": 19.415286,
+      "strength": 0.495641,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0038",
+      "kind": "beat",
+      "time": 19.884044,
+      "strength": 0.789822,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0039",
+      "kind": "beat",
+      "time": 20.352802,
+      "strength": 0.318851,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0040",
+      "kind": "beat",
+      "time": 20.821559,
+      "strength": 0.863698,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0041",
+      "kind": "beat",
+      "time": 21.290317,
+      "strength": 0.489373,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0042",
+      "kind": "beat",
+      "time": 21.759075,
+      "strength": 0.796651,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0043",
+      "kind": "beat",
+      "time": 22.227832,
+      "strength": 0.779827,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0044",
+      "kind": "beat",
+      "time": 22.69659,
+      "strength": 0.890606,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0045",
+      "kind": "beat",
+      "time": 23.165348,
+      "strength": 0.494302,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0046",
+      "kind": "beat",
+      "time": 23.634105,
+      "strength": 0.827319,
+      "origin": "detected"
+    },
+    {
+      "id": "b-0047",
+      "kind": "beat",
+      "time": 24.102863,
+      "strength": 0.429773,
+      "origin": "detected"
+    }
+  ],
+  "onsets": [
+    {
+      "id": "o-0001",
+      "kind": "onset",
+      "time": 0.439796,
+      "strength": 0.930444,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0002",
+      "kind": "onset",
+      "time": 0.740658,
+      "strength": 0.590938,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0003",
+      "kind": "onset",
+      "time": 1.039705,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0004",
+      "kind": "onset",
+      "time": 1.340567,
+      "strength": 0.99518,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0005",
+      "kind": "onset",
+      "time": 1.640431,
+      "strength": 0.614313,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0006",
+      "kind": "onset",
+      "time": 1.940476,
+      "strength": 0.8527,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0007",
+      "kind": "onset",
+      "time": 2.24034,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0008",
+      "kind": "onset",
+      "time": 2.540204,
+      "strength": 0.708438,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0009",
+      "kind": "onset",
+      "time": 2.840249,
+      "strength": 0.827881,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0010",
+      "kind": "onset",
+      "time": 3.111179,
+      "strength": 0.985737,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0011",
+      "kind": "onset",
+      "time": 3.439977,
+      "strength": 0.791582,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0012",
+      "kind": "onset",
+      "time": 3.740023,
+      "strength": 0.795556,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0013",
+      "kind": "onset",
+      "time": 4.039864,
+      "strength": 1,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0014",
+      "kind": "onset",
+      "time": 4.340726,
+      "strength": 0.791858,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0015",
+      "kind": "onset",
+      "time": 4.639773,
+      "strength": 0.975727,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0016",
+      "kind": "onset",
+      "time": 4.940635,
+      "strength": 0.993428,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0017",
+      "kind": "onset",
+      "time": 5.240499,
+      "strength": 0.784833,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0018",
+      "kind": "onset",
+      "time": 5.540567,
+      "strength": 0.704761,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0019",
+      "kind": "onset",
+      "time": 5.840431,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0020",
+      "kind": "onset",
+      "time": 6.140295,
+      "strength": 0.844681,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0021",
+      "kind": "onset",
+      "time": 6.44034,
+      "strength": 0.68391,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0022",
+      "kind": "onset",
+      "time": 6.71127,
+      "strength": 0.948008,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0023",
+      "kind": "onset",
+      "time": 7.040068,
+      "strength": 0.997824,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0024",
+      "kind": "onset",
+      "time": 7.340113,
+      "strength": 0.638955,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0025",
+      "kind": "onset",
+      "time": 7.639977,
+      "strength": 0.897474,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0026",
+      "kind": "onset",
+      "time": 7.940839,
+      "strength": 0.951516,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0027",
+      "kind": "onset",
+      "time": 8.239887,
+      "strength": 0.805914,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0028",
+      "kind": "onset",
+      "time": 8.539751,
+      "strength": 0.915455,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0029",
+      "kind": "onset",
+      "time": 8.840612,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0030",
+      "kind": "onset",
+      "time": 8.990544,
+      "strength": 0.455758,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0031",
+      "kind": "onset",
+      "time": 9.139478,
+      "strength": 0.481809,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0032",
+      "kind": "onset",
+      "time": 9.290408,
+      "strength": 0.461277,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0033",
+      "kind": "onset",
+      "time": 9.44034,
+      "strength": 0.41768,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0034",
+      "kind": "onset",
+      "time": 9.590272,
+      "strength": 0.344706,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0035",
+      "kind": "onset",
+      "time": 9.740385,
+      "strength": 0.352796,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0036",
+      "kind": "onset",
+      "time": 9.890317,
+      "strength": 0.413435,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0037",
+      "kind": "onset",
+      "time": 10.040249,
+      "strength": 0.350169,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0038",
+      "kind": "onset",
+      "time": 10.241519,
+      "strength": 1,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0039",
+      "kind": "onset",
+      "time": 10.508639,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0040",
+      "kind": "onset",
+      "time": 10.742653,
+      "strength": 0.82081,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0041",
+      "kind": "onset",
+      "time": 10.977846,
+      "strength": 0.924395,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0042",
+      "kind": "onset",
+      "time": 11.179116,
+      "strength": 0.655809,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0043",
+      "kind": "onset",
+      "time": 11.446054,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0044",
+      "kind": "onset",
+      "time": 11.681247,
+      "strength": 0.872391,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0045",
+      "kind": "onset",
+      "time": 11.915261,
+      "strength": 0.653426,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0046",
+      "kind": "onset",
+      "time": 12.116531,
+      "strength": 0.976263,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0047",
+      "kind": "onset",
+      "time": 12.383651,
+      "strength": 0.997231,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0048",
+      "kind": "onset",
+      "time": 12.617664,
+      "strength": 0.875346,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0049",
+      "kind": "onset",
+      "time": 12.852857,
+      "strength": 0.475886,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0050",
+      "kind": "onset",
+      "time": 13.054127,
+      "strength": 0.641751,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0051",
+      "kind": "onset",
+      "time": 13.321066,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0052",
+      "kind": "onset",
+      "time": 13.555261,
+      "strength": 0.906505,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0053",
+      "kind": "onset",
+      "time": 13.790272,
+      "strength": 0.656573,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0054",
+      "kind": "onset",
+      "time": 13.991542,
+      "strength": 1,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0055",
+      "kind": "onset",
+      "time": 14.258662,
+      "strength": 0.959043,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0056",
+      "kind": "onset",
+      "time": 14.493673,
+      "strength": 0.797522,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0057",
+      "kind": "onset",
+      "time": 14.727868,
+      "strength": 0.947271,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0058",
+      "kind": "onset",
+      "time": 14.929138,
+      "strength": 0.61406,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0059",
+      "kind": "onset",
+      "time": 15.196077,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0060",
+      "kind": "onset",
+      "time": 15.430272,
+      "strength": 0.873339,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0061",
+      "kind": "onset",
+      "time": 15.665283,
+      "strength": 0.641442,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0062",
+      "kind": "onset",
+      "time": 15.866553,
+      "strength": 1,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0063",
+      "kind": "onset",
+      "time": 16.133651,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0064",
+      "kind": "onset",
+      "time": 16.367687,
+      "strength": 0.875237,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0065",
+      "kind": "onset",
+      "time": 16.60288,
+      "strength": 0.449886,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0066",
+      "kind": "onset",
+      "time": 16.804127,
+      "strength": 0.641517,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0067",
+      "kind": "onset",
+      "time": 17.071066,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0068",
+      "kind": "onset",
+      "time": 17.306281,
+      "strength": 0.88656,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0069",
+      "kind": "onset",
+      "time": 17.540272,
+      "strength": 0.645435,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0070",
+      "kind": "onset",
+      "time": 17.741542,
+      "strength": 1,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0071",
+      "kind": "onset",
+      "time": 18.008685,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0072",
+      "kind": "onset",
+      "time": 18.242698,
+      "strength": 0.780028,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0073",
+      "kind": "onset",
+      "time": 18.477868,
+      "strength": 0.976272,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0074",
+      "kind": "onset",
+      "time": 18.679161,
+      "strength": 0.663851,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0075",
+      "kind": "onset",
+      "time": 18.9461,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0076",
+      "kind": "onset",
+      "time": 19.18127,
+      "strength": 0.850355,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0077",
+      "kind": "onset",
+      "time": 19.415306,
+      "strength": 0.626835,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0078",
+      "kind": "onset",
+      "time": 19.616576,
+      "strength": 1,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0079",
+      "kind": "onset",
+      "time": 19.883673,
+      "strength": 0.969613,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0080",
+      "kind": "onset",
+      "time": 20.117687,
+      "strength": 0.839141,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0081",
+      "kind": "onset",
+      "time": 20.352902,
+      "strength": 0.420841,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0082",
+      "kind": "onset",
+      "time": 20.55415,
+      "strength": 0.654555,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0083",
+      "kind": "onset",
+      "time": 20.821088,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0084",
+      "kind": "onset",
+      "time": 21.055306,
+      "strength": 0.844625,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0085",
+      "kind": "onset",
+      "time": 21.290317,
+      "strength": 0.619531,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0086",
+      "kind": "onset",
+      "time": 21.491565,
+      "strength": 1,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0087",
+      "kind": "onset",
+      "time": 21.758707,
+      "strength": 0.977569,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0088",
+      "kind": "onset",
+      "time": 21.993719,
+      "strength": 0.779234,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0089",
+      "kind": "onset",
+      "time": 22.227891,
+      "strength": 0.957966,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0090",
+      "kind": "onset",
+      "time": 22.429184,
+      "strength": 0.630737,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0091",
+      "kind": "onset",
+      "time": 22.696122,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0092",
+      "kind": "onset",
+      "time": 22.930295,
+      "strength": 0.884095,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0093",
+      "kind": "onset",
+      "time": 23.165306,
+      "strength": 0.625275,
+      "band": "low",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0094",
+      "kind": "onset",
+      "time": 23.366599,
+      "strength": 1,
+      "band": "high",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0095",
+      "kind": "onset",
+      "time": 23.633696,
+      "strength": 1,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0096",
+      "kind": "onset",
+      "time": 23.867732,
+      "strength": 0.8305,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0097",
+      "kind": "onset",
+      "time": 24.102925,
+      "strength": 0.550087,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0098",
+      "kind": "onset",
+      "time": 24.219841,
+      "strength": 0.366314,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0099",
+      "kind": "onset",
+      "time": 24.336939,
+      "strength": 0.343128,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0100",
+      "kind": "onset",
+      "time": 24.454014,
+      "strength": 0.323317,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0101",
+      "kind": "onset",
+      "time": 24.57195,
+      "strength": 0.268386,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0102",
+      "kind": "onset",
+      "time": 24.68805,
+      "strength": 0.307144,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0103",
+      "kind": "onset",
+      "time": 24.806145,
+      "strength": 0.331997,
+      "band": "mid",
+      "origin": "detected"
+    },
+    {
+      "id": "o-0104",
+      "kind": "onset",
+      "time": 24.923243,
+      "strength": 0.371408,
+      "band": "mid",
+      "origin": "detected"
+    }
+  ],
+  "cues": [
+    {
+      "id": "slam1",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0011"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn1",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam1"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam1"
+        }
+      }
+    },
+    {
+      "id": "slam2",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0019"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn2",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam2"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam2"
+        }
+      }
+    },
+    {
+      "id": "slam3",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0027"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn3",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam3"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam3"
+        }
+      }
+    },
+    {
+      "id": "slam4",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0047"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn4",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam4"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam4"
+        }
+      }
+    },
+    {
+      "id": "slam5",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0055"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn5",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam5"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam5"
+        }
+      }
+    },
+    {
+      "id": "slam6",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0063"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn6",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam6"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam6"
+        }
+      }
+    },
+    {
+      "id": "slam7",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0071"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn7",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam7"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam7"
+        }
+      }
+    },
+    {
+      "id": "slam8",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0079"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn8",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam8"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam8"
+        }
+      }
+    },
+    {
+      "id": "slam9",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0087"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn9",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam9"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam9"
+        }
+      }
+    },
+    {
+      "id": "slam10",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0095"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn10",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam10"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam10"
+        }
+      }
+    },
+    {
+      "id": "slam11",
+      "kind": "slam",
+      "at": {
+        "type": "onset",
+        "markerId": "o-0104"
+      },
+      "judged": true,
+      "lane": "parry",
+      "data": {
+        "damage": 15
+      }
+    },
+    {
+      "id": "warn11",
+      "kind": "warning",
+      "at": {
+        "type": "cue",
+        "cueId": "slam11"
+      },
+      "offsetBeats": -2,
+      "length": {
+        "until": {
+          "type": "cue",
+          "cueId": "slam11"
+        }
+      }
+    }
+  ]
+}
