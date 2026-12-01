@@ -3,7 +3,7 @@ import { createChart, CueTimeline, type Chart, type Marker } from "@skeleton-cre
 import { describe, expect, it } from "vitest";
 import { FIGHT, type Direction } from "../src/game.ts";
 import type { Score } from "@skeleton-crew/game";
-import { attacksAt, beatPulse, bossMoves, bossPlace, damageTaken, edgeWave, fightGrade, OUTRO_MS, outroProgress, shards, spring, WAVE_LIFE, wavesAt } from "../src/visuals.ts";
+import { attacksAt, beatPulse, bossMoves, bossPlace, damageTaken, edgeWave, fightGrade, launchAt, OUTRO_MS, outroProgress, shards, spring, WAVE_LIFE, wavesAt } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
 const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
@@ -205,5 +205,31 @@ describe("edge waves", () => {
     expect(wavesAt(moves, land - 0.01)).toEqual([]);
     expect(wavesAt(moves, land + 0.1)).toEqual([{ side: "left", age: expect.closeTo(0.1, 6) }]);
     expect(wavesAt(moves, land + WAVE_LIFE + 0.01).map((w) => w.side)).not.toContain("left");
+  });
+});
+
+describe("attacks launch from the boss", () => {
+  const moves = bossMoves(fight);
+  const windupOf = (t: number, id: string) => attacksAt(fight, t).find((a) => a.id === id)!;
+
+  it("give each attack its slam time and warning start", () => {
+    const a = windupOf(11.75, "slam2");
+    expect(a.at).toBeCloseTo(12.5, 6);
+    expect(a.from).toBeCloseTo(11.5, 6);
+  });
+
+  it("start the moment the boss has landed on that side, when it arrives after the warning starts", () => {
+    // The right slam's warning starts at 11.5 s, but the boss only leaves the left side at 12 s.
+    const toRight = moves[1]!;
+    expect(launchAt(moves, windupOf(11.75, "slam2"))).toBeCloseTo(toRight.at + toRight.dur, 6);
+  });
+
+  it("start with the warning when the boss is already on that side", () => {
+    // The second right slam (13.5 s) warns from 12.5 s; the boss has stood on the right since about 12.3 s.
+    expect(launchAt(moves, windupOf(13, "slam3"))).toBeCloseTo(12.5, 6);
+  });
+
+  it("always launch before the slam, so the attack still reaches the player on the beat", () => {
+    for (const t of [11.2, 11.75, 12.9, 13.6]) for (const a of attacksAt(fight, t)) expect(launchAt(moves, a)).toBeLessThan(a.at);
   });
 });
