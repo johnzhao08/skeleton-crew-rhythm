@@ -10,6 +10,7 @@
     "encounter": "node --experimental-transform-types --no-warnings scripts/build-encounter.ts"
   },
   "dependencies": {
-    "@skeleton-crew/engine": "*"
+    "@skeleton-crew/engine": "*",
+    "@skeleton-crew/editor": "*"
   }
 }

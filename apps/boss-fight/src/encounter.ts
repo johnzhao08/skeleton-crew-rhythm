@@ -1,3 +1,4 @@
+import { placeHit, type EditorPlugin, type RecordOptions } from "@skeleton-crew/editor";
 import {
   compileChart,
   CueKindRegistry,
@@ -6,7 +7,6 @@ import {
   type Chart,
   type CompiledChart,
   type CompiledCue,
-  type Cue,
   type Target,
 } from "@skeleton-crew/engine";
 
@@ -74,6 +74,26 @@ export function slamDamage(cue: CompiledCue): number {
   return Number.isFinite(d) ? d : DEFAULT_SLAM_DAMAGE;
 }
 
+/** The fight's editor plugin: each hit is a judged slam from the hit's direction, wound up `warningBeats` earlier on the beat map. */
+export function fightPlugin(options: { warningBeats?: number; damage?: number } = {}): EditorPlugin {
+  return {
+    kinds: FIGHT_KINDS,
+    place(hit, id) {
+      const slamId = id("slam");
+      const toSlam = { type: "cue" as const, cueId: slamId };
+      return [
+        { id: slamId, kind: "slam", at: hit.at, ...(hit.offsetBeats ? { offsetBeats: hit.offsetBeats } : {}), judged: true, lane: hit.lane, data: { damage: options.damage ?? DEFAULT_SLAM_DAMAGE } },
+        { id: id("warn"), kind: "warning", at: toSlam, offsetBeats: -(options.warningBeats ?? 2), length: { until: toSlam } },
+      ];
+    },
+  };
+}
+
+export const FIGHT_PLUGIN = fightPlugin();
+
+/** How recorded taps become slams: onto a drum onset within 100 ms, else the nearest quarter beat. Slams are never held. */
+export const FIGHT_RECORDING: RecordOptions = { onsetWindow: 0.1, subdivision: 4, minHold: Infinity };
+
 /** A slam time to author, with an optional direction that overrides the one picked from the drum. */
 export type SlamRequest = number | { time: number; lane?: Direction };
 
@@ -84,21 +104,18 @@ export type SlamRequest = number | { time: number; lane?: Direction };
  * snares alternate left and right. This is how the bundled encounter was made.
  */
 export function buildEncounter(chart: Chart, requests: readonly SlamRequest[], options: { warningBeats?: number; damage?: number } = {}): Chart {
+  const plugin = fightPlugin(options);
   const drums = chart.onsets.filter((o) => o.band !== undefined);
-  const cues: Cue[] = [];
   const used = new Set<string>();
+  let out: Chart = { ...chart, cues: [] };
   let side = 0;
   for (const r of requests) {
     const { time, lane } = typeof r === "number" ? { time: r, lane: undefined } : r;
     const m = nearestMarker(drums, time, 0.1);
     if (!m || used.has(m.id)) continue;
     used.add(m.id);
-    const id = `slam${used.size}`;
     const direction = lane ?? (m.band === "low" ? "down" : m.band === "high" ? "up" : side++ % 2 === 0 ? "left" : "right");
-    cues.push(
-      { id, kind: "slam", at: { type: "onset", markerId: m.id }, judged: true, lane: direction, data: { damage: options.damage ?? DEFAULT_SLAM_DAMAGE } },
-      { id: `warn${used.size}`, kind: "warning", at: { type: "cue", cueId: id }, offsetBeats: -(options.warningBeats ?? 2), length: { until: { type: "cue", cueId: id } } },
-    );
+    out = placeHit(out, plugin, { at: { type: "onset", markerId: m.id }, lane: direction }).chart;
   }
-  return { ...chart, cues };
+  return out;
 }
