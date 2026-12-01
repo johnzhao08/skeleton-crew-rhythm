@@ -15,6 +15,7 @@ import {
   scheduleClick,
   SoundScheduler,
   TapTest,
+  visualSongTime,
   Transport,
   type Calibration,
   type CalibrationProfile,
@@ -390,8 +391,8 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (e.repeat) return;
   // Judged from the event's own timestamp, whenever this handler happens to run.
-  runtime.press(e.code, e.timeStamp);
-  pressAt = performance.now();
+  const input = runtime.press(e.code, e.timeStamp);
+  if (input) pressAt = visualSongTime(input.heard, runtime.calibration);
   pressDir = dir;
 });
 
@@ -402,7 +403,7 @@ function frame(): void {
   calTransport.clock.mapper.sample();
   if (fight && f.judgement) {
     const latest = [...f.judgement.added, ...f.judgement.revised].pop();
-    if (latest) feedback = { text: feedbackText(latest), verdict: latest.verdict, at: performance.now() };
+    if (latest) feedback = { text: feedbackText(latest), verdict: latest.verdict, at: f.visual };
     for (const j of [...f.judgement.added, ...f.judgement.revised]) verdicts.set(j.targetId, j.verdict);
     for (const j of f.judgement.final) applyFinal(fight, j);
     if (f.judgement.final.length) renderResults(fight);
@@ -417,7 +418,6 @@ function frame(): void {
     feedback,
     pressAt,
     pressDir,
-    now: performance.now(),
     reducedMotion: reducedMotion.matches,
   });
   requestAnimationFrame(frame);

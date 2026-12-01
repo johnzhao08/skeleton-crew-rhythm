@@ -11,12 +11,11 @@ export interface ArenaView {
   combat: CombatState | null;
   /** Latest verdict for each slam so far, by slam id, to draw parries and hits. */
   verdicts: ReadonlyMap<string, Verdict>;
-  /** Latest feedback, shown for a moment after `at` (performance.now ms). */
+  /** Latest feedback, shown for a moment after `at` (visual song time, seconds). */
   feedback: { text: string; verdict: Verdict; at: number } | null;
-  /** performance.now ms and direction of the last parry press, for the shield flash. */
+  /** Visual song time and direction of the last parry press, for the shield flash. */
   pressAt: number;
   pressDir: Direction | null;
-  now: number;
   reducedMotion: boolean;
 }
 
@@ -211,7 +210,7 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
 
   g.fillStyle = INK;
   g.fillRect(0, 0, w, h);
-  g.fillStyle = alpha(PURPLE, 0.06 * pulse);
+  g.fillStyle = alpha(PURPLE, 0.09 * pulse);
   g.fillRect(0, 0, w, h);
 
   // A miss shakes the whole arena for the length of the strike.
@@ -219,14 +218,15 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   g.save();
   if (hit && !v.reducedMotion) {
     const amp = (1 - hit.progress) * 12 * s;
-    g.translate(Math.sin(v.now * 0.09) * amp, Math.cos(v.now * 0.11) * amp);
+    g.translate(Math.sin(v.t * 90) * amp, Math.cos(v.t * 110) * amp);
   }
 
   for (const a of attacks) drawAttack(g, G, a, v.verdicts.get(a.id));
   drawBoss(g, G, v, attacks, pulse);
 
   // The player: an orange block. A press raises a shield on that side.
-  const flash = Math.max(0, 1 - (v.now - v.pressAt) / 160);
+  const since = v.t - v.pressAt;
+  const flash = since >= 0 ? Math.max(0, 1 - since / 0.16) : 0;
   const size = G.half * 2 * (1 + 0.08 * pulse);
   g.fillStyle = hit ? BONE : ORANGE;
   g.save();
@@ -253,8 +253,8 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     hairline(g, G, h - 44 * s, c.playerHp / c.playerMax, ORANGE, "YOU", `${c.streak > 1 ? `×${c.streak}   ` : ""}${Math.ceil(c.playerHp)}`, false);
   }
 
-  if (v.feedback && v.now - v.feedback.at < 800) {
-    const age = (v.now - v.feedback.at) / 800;
+  if (v.feedback && v.t >= v.feedback.at && v.t - v.feedback.at < 0.8) {
+    const age = (v.t - v.feedback.at) / 0.8;
     const [, word = v.feedback.text, ms = ""] = /^(.*?)\s*([+−-]\d+ ms)?$/.exec(v.feedback.text) ?? [];
     const lift = v.reducedMotion ? 0 : easeOut(age) * 14 * s;
     g.globalAlpha = 1 - age ** 2;
