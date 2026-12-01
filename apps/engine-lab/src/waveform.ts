@@ -28,7 +28,7 @@ export class Waveform {
 
   private readColors(): void {
     const s = getComputedStyle(document.documentElement);
-    for (const k of ["wave", "beat", "low", "mid", "high", "accent", "fg", "muted", "line", "miss", "late", "ok"]) {
+    for (const k of ["wave", "beat", "low", "mid", "high", "accent", "fg", "muted", "line", "miss", "late", "ok", "now"]) {
       this.colors[k] = s.getPropertyValue(`--${k}`).trim();
     }
   }
@@ -89,11 +89,11 @@ export class Waveform {
     // Cue spans behind everything.
     for (const cue of view.cues) {
       if (cue.end < view.start || cue.start > view.end) continue;
-      g.fillStyle = cue.kind === "warning" ? "rgba(224,82,74,0.13)" : cue.kind === "fade" ? "rgba(107,79,216,0.13)" : "transparent";
+      g.fillStyle = cue.kind === "warning" ? "rgba(255,90,110,0.14)" : cue.kind === "fade" ? "rgba(160,107,255,0.16)" : "transparent";
       if (!cue.instant) g.fillRect(x(cue.start), 0, Math.max(1, x(cue.end) - x(cue.start)), h);
       g.fillStyle = cue.judged ? col.miss! : col.accent!;
       g.fillRect(x(cue.start) - dpr, 0, 2 * dpr, h);
-      g.font = `${10 * dpr}px ui-monospace, monospace`;
+      g.font = `${10 * dpr}px "Red Hat Mono", ui-monospace, monospace`;
       g.fillText(cue.id, x(cue.start) + 3 * dpr, h * 0.5 - 4 * dpr);
     }
 
@@ -140,15 +140,15 @@ export class Waveform {
 
     // Seconds ruler.
     g.fillStyle = col.muted!;
-    g.font = `${10 * dpr}px ui-monospace, monospace`;
+    g.font = `${10 * dpr}px "Red Hat Mono", ui-monospace, monospace`;
     const step = span > 30 ? 5 : span > 8 ? 1 : 0.5;
     for (let t = Math.ceil(view.start / step) * step; t <= view.end; t += step) {
       g.fillRect(x(t), mid - 2 * dpr, dpr, 4 * dpr);
       g.fillText(`${+t.toFixed(1)}`, x(t) + 2 * dpr, mid + 12 * dpr);
     }
 
-    // Playhead.
-    g.fillStyle = col.fg!;
+    // Playhead, in the "now" colour.
+    g.fillStyle = col.now || col.fg!;
     g.fillRect(x(view.playhead) - dpr, 0, 2 * dpr, h);
   }
 }
