@@ -4,46 +4,163 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#07061a" />
     <title>Night Lanes · Skeleton Crew</title>
+    <link rel="preload" href="/fonts/saira-condensed-800-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/saira-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <canvas id="stage" aria-label="Seven lanes; notes fall to the judge line"></canvas>
+    <!-- The song's jacket: a flat night highway running into the moon, drawn in the game's palette. -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="jk-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#07061a" />
+          <stop offset="0.42" stop-color="#1c1748" />
+          <stop offset="0.75" stop-color="#07061a" />
+        </linearGradient>
+        <linearGradient id="jk-glow" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ff4fa3" stop-opacity="0" />
+          <stop offset="1" stop-color="#ff4fa3" stop-opacity="0.45" />
+        </linearGradient>
+        <linearGradient id="jk-beam" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stop-color="#4fe3ff" stop-opacity="0.55" />
+          <stop offset="1" stop-color="#4fe3ff" stop-opacity="0.12" />
+        </linearGradient>
+        <symbol id="jacket" viewBox="0 0 100 100">
+          <rect width="100" height="100" fill="url(#jk-sky)" />
+          <g fill="#f6f4ff">
+            <rect x="12" y="10" width="1" height="1" opacity="0.6" />
+            <rect x="24" y="22" width="0.8" height="0.8" opacity="0.4" />
+            <rect x="80" y="14" width="1" height="1" opacity="0.55" />
+            <rect x="88" y="30" width="0.8" height="0.8" opacity="0.35" />
+            <rect x="8" y="34" width="0.8" height="0.8" opacity="0.3" />
+            <rect x="70" y="6" width="0.8" height="0.8" opacity="0.45" />
+          </g>
+          <circle cx="50" cy="33" r="21" fill="#f6f4ff" opacity="0.1" />
+          <circle cx="50" cy="33" r="16" fill="#f6f4ff" opacity="0.24" />
+          <polygon points="40,42 60,42 96,100 4,100" fill="#100e2c" />
+          <polygon points="48.57,42 51.43,42 56.57,100 43.43,100" fill="#ffd84f" opacity="0.08" />
+          <g stroke="#2b2766" stroke-width="0.5">
+            <line x1="42.86" y1="42" x2="17.14" y2="100" />
+            <line x1="45.71" y1="42" x2="30.29" y2="100" />
+            <line x1="48.57" y1="42" x2="43.43" y2="100" />
+            <line x1="51.43" y1="42" x2="56.57" y2="100" />
+            <line x1="54.29" y1="42" x2="69.71" y2="100" />
+            <line x1="57.14" y1="42" x2="82.86" y2="100" />
+          </g>
+          <polygon points="40,42 60,42 60,50 40,50" fill="#07061a" opacity="0.7" />
+          <polygon points="44.7,48 47.4,48 43.3,84 36.1,84" fill="url(#jk-beam)" />
+          <rect x="35.6" y="82.6" width="8.2" height="2.6" rx="1" fill="#4fe3ff" />
+          <rect x="37" y="54.8" width="4.8" height="2.2" rx="0.8" fill="#4fe3ff" />
+          <rect x="37.8" y="55.4" width="3.2" height="1" rx="0.5" fill="#f6f4ff" />
+          <rect x="46.8" y="64.8" width="6.4" height="2.6" rx="1" fill="#ffd84f" />
+          <rect x="47.8" y="65.6" width="4.4" height="1" rx="0.5" fill="#f6f4ff" />
+          <rect x="64" y="74.6" width="7.4" height="2.8" rx="1" fill="#4fe3ff" />
+          <rect x="65.2" y="75.5" width="5" height="1" rx="0.5" fill="#f6f4ff" />
+          <g stroke="#ff4fa3" stroke-width="1.6">
+            <line x1="40" y1="42" x2="4" y2="100" />
+            <line x1="60" y1="42" x2="96" y2="100" />
+          </g>
+          <rect x="13.9" y="76" width="72.2" height="8" fill="url(#jk-glow)" />
+          <rect x="13.9" y="83.2" width="72.2" height="1.6" fill="#ff4fa3" />
+        </symbol>
+      </defs>
+    </svg>
 
-    <header class="bar">
-      <div>
-        <h1>Night Lanes</h1>
-        <p class="fine">Music: <a href="https://opengameart.org/content/435">“4.35” by sdacfn</a> · CC0 · <span id="chart-info"></span></p>
-      </div>
-      <div class="actions">
-        <button id="play" class="go" disabled>Play</button>
-        <button id="stop" hidden>Stop (Esc)</button>
-        <button id="panel-toggle">Setup</button>
-      </div>
-    </header>
-    <p id="status" class="status" role="status">Loading the song…</p>
+    <canvas id="stage" aria-label="Seven lanes on a night highway; notes fall to the judge line"></canvas>
 
-    <section id="result" class="card" hidden aria-live="polite">
-      <p id="rank" class="rank"></p>
-      <p id="result-score"></p>
-      <p id="result-counts" class="fine"></p>
-      <button id="again" class="go">Play again</button>
+    <div id="progress" class="progress" hidden><span id="progress-fill"></span></div>
+
+    <div class="corner">
+      <button id="stop" class="ghost" hidden>Stop <kbd>Esc</kbd></button>
+      <button id="panel-toggle" class="ghost" aria-controls="panel" aria-expanded="false">Setup</button>
+    </div>
+
+    <section id="hud" class="hud" hidden aria-label="Score">
+      <div class="plate">
+        <svg class="jacket" viewBox="0 0 100 100" aria-hidden="true"><use href="#jacket" /></svg>
+        <div>
+          <p class="plate-title">4.35</p>
+          <p class="plate-artist">sdacfn</p>
+          <p id="plate-meta" class="plate-meta"></p>
+        </div>
+      </div>
+      <div class="scorebox">
+        <p class="score-label">Score</p>
+        <p id="score" class="score">0000000</p>
+        <p class="acc"><span id="acc">100.00%</span><span id="live-rank" class="live-rank"></span></p>
+      </div>
+      <p id="clock" class="clock">0:00 / 0:00</p>
     </section>
 
-    <aside id="panel" class="card panel" hidden aria-label="Setup">
+    <section id="title" class="select" aria-labelledby="logo">
+      <svg class="jacket jacket-xl" viewBox="0 0 100 100" role="img" aria-label="Jacket art: a night highway running into the moon"><use href="#jacket" /></svg>
+      <div class="select-info">
+        <h1 id="logo" class="logo">Night <span>Lanes</span></h1>
+        <div class="song">
+          <p class="song-title">4.35</p>
+          <p class="song-artist">sdacfn</p>
+        </div>
+        <dl class="meta">
+          <div><dt>BPM</dt><dd id="bpm">–</dd></div>
+          <div><dt>Notes</dt><dd id="note-count">–</dd></div>
+          <div><dt>Holds</dt><dd id="hold-count">–</dd></div>
+          <div><dt>Length</dt><dd id="length">–</dd></div>
+        </dl>
+        <div class="keys" aria-label="Keys: S D F Space J K L, one per lane">
+          <kbd>S</kbd><kbd>D</kbd><kbd>F</kbd><kbd class="space">Space</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd>
+        </div>
+        <button id="play" class="go play" disabled>Play <kbd>Enter</kbd></button>
+        <p class="fine credit">Music: <a href="https://opengameart.org/content/435">“4.35” by sdacfn</a>, CC0 · <span id="chart-info"></span></p>
+      </div>
+    </section>
+
+    <p id="status" class="status" role="status">Loading the song…</p>
+
+    <section id="result" class="results" hidden aria-live="polite" aria-label="Results">
+      <div class="res-song">
+        <svg class="jacket jacket-l" viewBox="0 0 100 100" aria-hidden="true"><use href="#jacket" /></svg>
+        <p class="res-title">4.35</p>
+        <p class="res-artist">sdacfn</p>
+      </div>
+      <div class="res-rank">
+        <p id="rank" class="rank"></p>
+        <p id="rank-label" class="rank-label"></p>
+      </div>
+      <div class="res-stats">
+        <p class="score-label">Score</p>
+        <p id="result-score" class="res-score">0000000</p>
+        <dl class="res-line">
+          <div><dt>Accuracy</dt><dd id="res-acc"></dd></div>
+          <div><dt>Max combo</dt><dd id="res-combo"></dd></div>
+        </dl>
+        <ul id="result-counts" class="breakdown"></ul>
+        <div class="badges">
+          <span id="badge-fc" class="badge fc" hidden>Full combo</span>
+          <span id="badge-ap" class="badge ap" hidden>All perfect</span>
+        </div>
+        <div class="res-actions">
+          <button id="again" class="go">Retry <kbd>Enter</kbd></button>
+          <button id="res-setup">Setup</button>
+        </div>
+      </div>
+    </section>
+
+    <aside id="panel" class="panel" hidden aria-label="Setup">
       <h2>Keys</h2>
       <p class="fine"><kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>Space</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, one per lane. Hold a key through a hold note and let go at its end.</p>
 
       <h2>Calibration</h2>
       <p class="fine">Tap any lane key on each of 16 clicks to measure your setup, then adjust by hand. Note times in the chart never change.</p>
       <div class="row">
-        <label class="slider">Setup <input id="setup" size="10" /></label>
+        <label class="field">Setup <input id="setup" size="10" /></label>
         <button id="tap-start">Tap test</button>
         <button id="tap-stop" disabled>Stop</button>
       </div>
       <p id="tap-result" class="fine"></p>
-      <label class="slider">Input offset <input id="in-off" type="range" min="-200" max="200" value="0" /> <output id="in-off-v">0 ms</output></label>
-      <label class="slider">Visual offset <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
+      <label class="slider"><span>Input offset</span> <input id="in-off" type="range" min="-200" max="200" value="0" /> <output id="in-off-v">0 ms</output></label>
+      <label class="slider"><span>Visual offset</span> <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
       <div class="row"><button id="cal-save">Save for this setup</button><span id="cal-status" class="fine"></span></div>
 
       <h2>Make a chart</h2>
