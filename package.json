@@ -9,9 +9,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/engine && tsc -p apps/engine-lab && tsc -p apps/cue-editor && tsc -p apps/boss-fight",
-    "lab": "npm run dev -w @skeleton-crew/engine-lab",
-    "editor": "npm run dev -w @skeleton-crew/cue-editor",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/editor && tsc -p apps/boss-fight",
     "game": "npm run dev -w @skeleton-crew/boss-fight"
   },
   "devDependencies": {

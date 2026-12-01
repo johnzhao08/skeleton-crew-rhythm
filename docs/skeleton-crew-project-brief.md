@@ -1,22 +1,29 @@
 # Skeleton Crew rhythm engine project brief
 
-Build a reusable rhythm engine that lets creators author cues against the music itself and lets players calibrate the experience for their own setup. Prove that the engine works in a rhythm boss fight for players and a music cue editor for creators, each runnable as its own browser app.
+Build a lean rhythm skeleton that lets creators author cues against the music itself and lets players calibrate the experience for their own setup. The skeleton is two packages: the engine (timing, analysis, judgement, calibration) and a headless cue editor (snapping, tap recording, chart import and export) with no UI of its own. Prove it with two distinct browser games built on it, each with its own screens: a rhythm boss fight and a lane rhythm game in the style of BanG Dream.
 
 The project starts with a frustration familiar to rhythm-game players. A hit can feel right and still score late. The chart might miss the sound, the audio and visuals might reach the player at different times, or the player's taps might have a consistent timing bias. These problems need different fixes. The chart should travel with the recording, while each player's calibration should travel with their setup.
+
+## The skeleton
+
+| Package | Owns |
+| --- | --- |
+| `packages/engine` | The behaviours in the table below. |
+| `packages/editor` | Chart authoring with no UI: an app plugin that registers its cue kinds and says which cues one hit becomes; snapping a time to an onset or beat subdivision; recording taps and holds while the song plays; marker audition clicks; chart import, repair, recording checks and export. |
+
+An app is a cue-kind plugin plus its own rules and screens. The editor never names an app's cue kinds.
 
 ## The two apps
 
 ### Rhythm boss fight
 
-Play one original encounter in which the music telegraphs the boss's attacks. A drum fill can signal a windup, a snare can mark the impact, and an on-time parry can turn the attack back on the boss. The player can run a short calibration with a click track and fine-tune the result before starting. The game judges each parry using the timestamp of the input and gives clear early, late, or on-time feedback.
+Play one original encounter in which the music telegraphs the boss's attacks. The boss winds up two beats before each slam, and an on-time parry in the slam's direction turns the attack back on the boss. The player can run a short calibration with a click track and fine-tune the result before starting. The game judges each parry using the timestamp of the input and gives clear early, late, or on-time feedback. Its authoring screen records direction-key taps over the song, snaps each to a drum onset, and adds the windup.
 
-The engine supplies the song position, cue timing, and judgement. The game decides how a parry affects health, how an attack looks, and how the encounter progresses.
+### Lane game
 
-### Music cue editor
+Notes fall down seven lanes to a judge line. Taps and holds are judged from key timestamps and graded Perfect, Great, Good, Bad or Miss by the app, with combo and score. Its authoring screen records taps and holds per lane, quantised to the beat grid.
 
-Load a recording and see its waveform with suggested beat and onset markers. Audition the markers with an audible click, correct the few that need attention, and snap cues to the sounds or beats that matter. Preview a cue sequence, seek into a transition, and export the chart alongside a reference to the recording it was made for.
-
-The editor has its own use for a creator who wants to synchronize animations, captions, or stage cues to music. Its first standalone workflow is an on-screen lighting or animation preview. The same editor can author the boss encounter as a second example. Ship the editor and game as separate runnable apps that import the shared engine.
+The engine supplies the song position, cue timing, and judgement. Each game decides what a hit means, how it looks, and how a run progresses.
 
 ## What the engine owns
 
@@ -32,22 +39,21 @@ Offline analysis makes the chart independent of the developer's audio output and
 
 ## A concrete example
 
-The editor finds a snare onset at **12.384 seconds**. The creator snaps a boss slam to that marker and sets the warning to begin two beats earlier using the beat map. In the game's build, the attack lands at that same point in the recording on every setup. Two players may need different offsets to line up their visuals or parries with what they hear, and both play the same authored chart. In the cue editor, a creator can use the same timing engine to make a lighting fade land on the snare and scrub into the fade to check it halfway through.
+The analysis finds a snare onset at **12.384 seconds**. In the boss fight's authoring screen, the creator taps a direction key near it; the editor snaps the slam to that onset and the fight's plugin starts the windup two beats earlier on the beat map. In the game, the attack lands at that same point in the recording on every setup. Two players may need different offsets to line up their visuals or parries with what they hear, and both play the same authored chart. In the lane game, the same editor snaps a creator's taps to quarter beats and turns long presses into holds.
 
 ## First playable scope and demo
 
-Start with one original or rights-cleared percussion-heavy track, one short encounter, and one standalone cue sequence. Use keyboard input for the fight. The editor needs a waveform, beat and onset suggestions, manual corrections, snapping, a click preview, and chart export. The first calibration needs a short tap exercise and a manual adjustment. Choose a track section with a tempo change or enough tempo variation to make the benefit of beat markers audible.
+Use rights-cleared tracks: "The 9th Circle" by Joth (CC0) for the fight and "4.35" by sdacfn (CC0) for the lane game, with CC0 EDM excerpts by Tricks & Traps as analysis tests. Use keyboard input.
 
-1. Open the track in the editor and audition the detected markers. Snap an impact to a snare, place its warning two beats earlier, and export the chart.
-2. Play the encounter. Show the warning, impact, and parry judgement around that same snare. Change the player calibration and verify that the chart's impact time stays fixed.
-3. Open the standalone lighting or animation sequence in the cue editor. Seek into a fade and show that the preview resumes at the corresponding point in the cue.
-4. Replay the same timestamped inputs with and without a simulated render hitch. Compare the judgements to demonstrate that the drawing frame does not control scoring.
+1. In the boss fight, record attacks over the song, export the chart, and fight it. Show the warning, impact, and parry judgement around one snare. Change the player calibration and verify that the chart's impact time stays fixed.
+2. In the lane game, record a few taps and a hold with the same editor, then play the bundled chart: taps, holds, combo and grades.
+3. Replay the same timestamped inputs with and without a simulated render hitch. Compare the judgements to demonstrate that the drawing frame does not control scoring.
 
 ## Decisions to validate during prototyping
 
 - Check how well onset and beat detection work on the chosen track, and how quickly a creator can correct the suggestions.
 - Measure timing on the target browsers and devices before committing to judgement-window widths. A tap test estimates the combined setup and player bias. Measuring the hardware components independently would require a separate test.
-- Use the editor's standalone cue workflow to demonstrate that it serves creators beyond the boss fight.
-- Treat live chart edits during playback, MIDI, webcam input, and physical lighting as possible follow-ups. The first demo depends on reliable chart timing, calibration, and two working apps.
+- Check that a new game needs only a plugin and its own screens, with no change to the engine or editor.
+- Treat live chart edits during playback, MIDI, webcam input, and physical lighting as possible follow-ups. The first demo depends on reliable chart timing, calibration, and two working games.
 
 [Rhythm engine timing research](rhythm-engine-research.md) · [Kiroween project research](kiroween-2026-research.md)
