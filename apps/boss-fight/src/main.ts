@@ -163,7 +163,7 @@ function endFight(reason: "ended" | "stopped"): void {
   const end = $("end-card");
   end.dataset.outcome = o;
   $("banner").textContent = o === "won" ? "Victory" : o === "lost" ? "Defeated" : "Fight stopped";
-  $("outcome").textContent = o === "won" ? "The Drum Lich falls." : o === "lost" ? "You shattered." : "Nothing was decided. Start again when you are ready.";
+  $("outcome").textContent = o === "won" ? "You survived the song. The Drum Lich falls." : o === "lost" ? "You shattered before the song ended." : "Nothing was decided. Start again when you are ready.";
   renderGrade(fightGrade(score));
   renderTally();
   renderResults();
@@ -226,7 +226,7 @@ function showEnd(): void {
   const dealt = Math.round(score ? damageTaken(score) : 0);
   const max = Math.round(score?.foe?.max ?? 0);
   $("dealt-max").textContent = String(max);
-  $("dealt-share").textContent = `${max ? Math.round((dealt / max) * 100) : 0}% of the lich's health`;
+  $("dealt-share").textContent = `${max ? Math.round((dealt / max) * 100) : 0}% of all slam damage reflected${score?.outcome === "won" ? " · sets your grade" : ""}`;
   announceEnd(dealt, max);
   cancelAnimationFrame(countUp);
   const set = (n: number) => ($("dealt").textContent = String(n));
@@ -250,7 +250,7 @@ function announceEnd(dealt: number, max: number): void {
   const grade = score ? fightGrade(score) : null;
   const spokenGrade = grade ? ` Grade ${grade[0]}${grade[1] === "-" ? " minus" : grade[1] === "+" ? " plus" : ""}.` : "";
   const word = o === "won" ? "Victory." : o === "lost" ? "Defeated." : "Fight stopped.";
-  $("end-announce").textContent = `${word}${spokenGrade} ${dealt} of ${max} damage.`;
+  $("end-announce").textContent = `${word}${spokenGrade} ${dealt} of ${max} damage reflected.`;
 }
 
 function renderResults(): void {

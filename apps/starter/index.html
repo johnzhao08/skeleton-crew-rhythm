@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Rhythm starter · Skeleton Crew</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d1018; color: #e8ecf4; font: 16px/1.5 system-ui, sans-serif; }
+      main { width: min(420px, 92vw); text-align: center; }
+      canvas { display: block; width: 100%; height: 60vh; background: #0a0d14; border-radius: 8px; }
+      button { font: inherit; padding: 0.5em 1.4em; margin: 1em 0; border-radius: 6px; border: 0; background: #ffb347; color: #0d1018; font-weight: 700; cursor: pointer; }
+      p { margin: 0.5em 0; }
+      .fine { color: #9aa4b8; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Rhythm starter</h1>
+      <p class="fine">Press <kbd>F</kbd> for the left lane and <kbd>J</kbd> for the right as each note reaches the line. <kbd>Esc</kbd> stops.</p>
+      <canvas id="stage" aria-label="Two lanes of falling notes"></canvas>
+      <p id="score" aria-live="off"></p>
+      <button id="play" disabled>Play</button>
+      <p id="result" aria-live="polite"></p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

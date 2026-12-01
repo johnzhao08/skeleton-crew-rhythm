@@ -1,6 +1,14 @@
 # Skeleton Crew rhythm engine
 
-A lean rhythm skeleton for the browser, plus two games built on it: a boss fight and a BanG Dream-style lane game. See the [project brief](docs/skeleton-crew-project-brief.md).
+A TypeScript template for browser rhythm games. It judges each keypress against the audio clock, even when rendering stalls. Two games share the timing, chart editor and scoring implementation.
+
+| Play in your browser | Keyboard controls |
+| --- | --- |
+| [The Drum Lich](https://johnzhao08.github.io/skeleton-crew-rhythm/boss-fight/) | Parry with the arrows or WASD. Survive the final beat, then replay your inputs with a simulated frame hitch. |
+| [Night Lanes](https://johnzhao08.github.io/skeleton-crew-rhythm/lane-game/) | Play taps and holds with S D F Space J K L. |
+| [Two-key starter](https://johnzhao08.github.io/skeleton-crew-rhythm/starter/) | Play with F and J. [Change a grade window](apps/starter/README.md) to see how the same press scores differently. |
+
+[Judge walkthrough and Kiro write-up](docs/submission.md) · [Project brief](docs/skeleton-crew-project-brief.md)
 
 | Path | What it is |
 | --- | --- |
@@ -9,35 +17,33 @@ A lean rhythm skeleton for the browser, plus two games built on it: a boss fight
 | `packages/game` | The skeleton's game settings: lanes and key mapping, note types, grade windows, health or points scoring, ranks and auto-charting. `defineGame(settings)` turns them into cue kinds, an editor plugin and scoring. |
 | `apps/boss-fight` | The rhythm boss fight: calibration, parries judged by timestamp, health rules ([guide](apps/boss-fight/README.md)). |
 | `apps/lane-game` | Night Lanes, a seven-lane game in the style of BanG Dream: taps, holds, grades and combo ([guide](apps/lane-game/README.md)). |
+| `apps/starter` | The smallest game on the skeleton: a chart, audio, two keys and grades. Copy it to start a new game ([guide](apps/starter/README.md)). |
 | `docs/` | Brief and research. |
 
-## Making a game on the skeleton
+## Run locally
 
-A game is its settings plus its screens. The settings are toggles the skeleton reads:
-
-```ts
-import { defineGame } from "@skeleton-crew/game";
-
-export const GAME = defineGame({
-  lanes: [{ id: "left", keys: ["KeyA"] }, { id: "right", keys: ["KeyD"] }],
-  holds: true,
-  windupBeats: 0,
-  grades: [{ name: "perfect", withinMs: 40, points: 1000 }, { name: "ok", withinMs: 150, points: 300 }],
-  miss: { name: "miss", combo: false },
-  recording: { subdivision: 4 },
-});
-```
-
-`GAME.keyLanes`, `GAME.plugin`, `GAME.load(chart)`, `GAME.grade(j)` and `GAME.apply(score, j)` then plug into the engine's `PlaySession` and `Calibrator` and the editor's `AuthoringSession`. The screens draw state and forward key events. Both games here contain nothing else.
-
-## Setup
+Use Node 24 and run these commands from the repository root. Each game runs in its own terminal.
 
 ```sh
-npm install
-npm test          # engine, editor and game tests
-npm run typecheck
-npm run game      # open the boss fight at http://localhost:5175
-npm run lanes     # open the lane game at http://localhost:5176
+npm ci
+npm run game      # http://localhost:5175
+npm run lanes     # http://localhost:5176
+npm run starter   # http://localhost:5177
 ```
+
+For the best timing, open Setup in either full game and run the tap test once. Calibration only changes how your presses and the visuals line up with the song. It never moves a note.
+
+## For developers
+
+```sh
+npm test            # engine, editor, game and app tests (Vitest)
+npm run typecheck   # tsc for every package and app
+npm run build       # production builds of all three apps into apps/*/dist
+npm run preview -w @skeleton-crew/starter   # serve a built app; same for boss-fight and lane-game
+```
+
+Start a new game from `apps/starter`: change the lanes, keys and grade windows in `src/game.ts`, and the chart in `src/song.ts`. Its [guide](apps/starter/README.md) walks through changing a grade window.
+
+Engine rules for contributors are in [.kiro/steering/engine.md](.kiro/steering/engine.md): the audio clock is the only timing reference, every press is judged from its own event timestamp, and calibration never changes a chart.
 
 Test audio: [packages/engine/test/tracks/CREDITS.md](packages/engine/test/tracks/CREDITS.md).

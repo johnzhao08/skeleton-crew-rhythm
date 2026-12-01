@@ -9,9 +9,11 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/engine && tsc -p packages/editor && tsc -p packages/game && tsc -p apps/boss-fight && tsc -p apps/lane-game",
+    "typecheck": "tsc -p packages/engine && tsc -p packages/editor && tsc -p packages/game && tsc -p apps/boss-fight && tsc -p apps/lane-game && tsc -p apps/starter",
     "game": "npm run dev -w @skeleton-crew/boss-fight",
-    "lanes": "npm run dev -w @skeleton-crew/lane-game"
+    "lanes": "npm run dev -w @skeleton-crew/lane-game",
+    "build": "npm run build -w @skeleton-crew/boss-fight && npm run build -w @skeleton-crew/lane-game && npm run build -w @skeleton-crew/starter",
+    "starter": "npm run dev -w @skeleton-crew/starter"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
