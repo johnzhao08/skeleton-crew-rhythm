@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { newChart } from "@skeleton-crew/editor";
 import { analyzeRecording, describeRecording, serializeChart } from "@skeleton-crew/engine";
-import { autoChart } from "../src/autochart.ts";
+import { NIGHT_LANES } from "../src/game.ts";
 
 const SONG = new URL("../public/music/4.35.flac", import.meta.url);
 const SAMPLE_RATE = 44100;
@@ -18,7 +18,7 @@ const samples = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 4)
 const analysis = analyzeRecording(samples, SAMPLE_RATE);
 const recording = await describeRecording("4.35.flac", bytes, samples.length / SAMPLE_RATE, undefined, { sampleRate: SAMPLE_RATE, frames: samples.length });
 
-const chart = autoChart(newChart(recording, analysis, "4.35"));
+const chart = NIGHT_LANES.autoChart(newChart(recording, analysis, "4.35"));
 const out = new URL("../src/song.chart.json", import.meta.url);
 writeFileSync(out, serializeChart(chart));
 console.log(`wrote ${out.pathname}: ${chart.cues.length} notes on ${analysis.beats.length} beats`);

@@ -13,22 +13,22 @@ A lean rhythm skeleton for the browser, plus two games built on it: a boss fight
 
 ## Making a game on the skeleton
 
-A game gives the editor a plugin: the cue kinds it understands and the cues one hit becomes.
+A game is its settings plus its screens. The settings are toggles the skeleton reads:
 
 ```ts
-import { CueKindRegistry } from "@skeleton-crew/engine";
-import { recordTaps, type EditorPlugin } from "@skeleton-crew/editor";
+import { defineGame } from "@skeleton-crew/game";
 
-const plugin: EditorPlugin = {
-  kinds: new CueKindRegistry().register("note", { instant: true, judged: true }),
-  place: (hit, id) => [{ id: id("note"), kind: "note", at: hit.at, offsetBeats: hit.offsetBeats, judged: true, lane: hit.lane }],
-};
-
-// Taps recorded while the song plays become snapped cues on the chart.
-const { chart: next } = recordTaps(chart, plugin, recorder.taps());
+export const GAME = defineGame({
+  lanes: [{ id: "left", keys: ["KeyA"] }, { id: "right", keys: ["KeyD"] }],
+  holds: true,
+  windupBeats: 0,
+  grades: [{ name: "perfect", withinMs: 40, points: 1000 }, { name: "ok", withinMs: 150, points: 300 }],
+  miss: { name: "miss", combo: false },
+  recording: { subdivision: 4 },
+});
 ```
 
-The game then draws its own screens and decides what a judgement means.
+`GAME.keyLanes`, `GAME.plugin`, `GAME.load(chart)`, `GAME.grade(j)` and `GAME.apply(score, j)` then plug into the engine's `PlaySession` and `Calibrator` and the editor's `AuthoringSession`. The screens draw state and forward key events. Both games here contain nothing else.
 
 ## Setup
 
