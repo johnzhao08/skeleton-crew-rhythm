@@ -68,9 +68,25 @@
       </section>
 
       <section>
+        <h3>Author attacks</h3>
+        <p class="help">Record a take: the song plays and each arrow key or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> press adds an attack from that side. A press snaps to a drum hit within 100 ms, else to the nearest quarter beat, and the boss winds up two beats before it. Each take adds to the chart.</p>
+        <div class="row">
+          <label class="file">Use another song <input id="author-audio" type="file" accept="audio/*" /></label>
+          <label class="field"><input id="author-clicks" type="checkbox" /> Click on drum hits</label>
+        </div>
+        <div class="row">
+          <button id="author-record">Record a take</button>
+          <button id="author-undo" disabled>Undo take</button>
+          <button id="author-clear" disabled>Clear</button>
+          <button id="author-export" disabled>Export chart</button>
+        </div>
+        <div id="author-status" class="readout"></div>
+      </section>
+
+      <section>
         <h3>Chart</h3>
         <div class="row">
-          <label class="file">Load chart from the editor <input id="chart-file" type="file" accept="application/json,.json" /></label>
+          <label class="file">Load a chart <input id="chart-file" type="file" accept="application/json,.json" /></label>
           <button id="chart-default" disabled>Use bundled encounter</button>
         </div>
       </section>
