@@ -14,16 +14,31 @@
     <canvas id="arena" aria-label="Arena: the boss sends attacks along four lanes toward your block"></canvas>
 
     <header class="topbar">
-      <p class="credit">Music: <a href="https://opengameart.org/content/the-9th-circle">“The 9th Circle” by Joth</a> · CC0</p>
       <div class="topbar-actions">
         <button id="stop" class="ghost" hidden>Stop fight</button>
         <button id="panel-toggle" class="ghost" aria-expanded="false" aria-controls="panel">Setup</button>
       </div>
     </header>
 
-    <section id="title-card" class="stage-card" aria-labelledby="title">
-      <h1 id="title">The Drum Lich</h1>
-      <p class="lede">Purple lanes fill toward you on the beat. Press the arrow for that side as the lane reaches you.</p>
+    <section id="title-card" class="stage-card title-card" aria-labelledby="title">
+      <div class="lockup">
+        <h1 id="title">The Drum Lich</h1>
+        <p class="lede">Parry every slam on the beat and throw it back until the lich breaks.</p>
+      </div>
+      <div class="plate">
+        <svg class="jacket" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="4" fill="#1f1531" />
+          <path d="M32 9l4.6 11.3 11.6-3.9-4.6 11.3 11.3 4.3-11.3 4.3 4.6 11.3-11.6-3.9L32 55l-4.6-11.3-11.6 3.9 4.6-11.3L9.1 32l11.3-4.3-4.6-11.3 11.6 3.9z" fill="#8f45ff" />
+          <circle cx="32" cy="32" r="6" fill="#f3ecff" />
+          <circle cx="32" cy="34" r="2.4" fill="#0c0814" />
+          <rect x="47" y="47" width="9" height="9" rx="1.5" fill="#ff8a1f" />
+        </svg>
+        <div class="plate-text">
+          <p id="song-title" class="song">The 9th Circle</p>
+          <p class="artist">Joth</p>
+          <p class="plate-meta"><span id="slam-count">—</span> slams · <a href="https://opengameart.org/content/the-9th-circle">music CC0 on OpenGameArt</a></p>
+        </div>
+      </div>
       <div class="keys" aria-label="Controls: arrow keys or W A S D">
         <span class="key k-up"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3l5 7H3z" /></svg><b>W</b></span>
         <span class="key k-left"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8l7-5v10z" /></svg><b>A</b></span>
@@ -31,22 +46,32 @@
         <span class="key k-right"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8l-7 5V3z" /></svg><b>D</b></span>
       </div>
       <p class="kb-note">The fight needs a keyboard: arrow keys or W, A, S, D.</p>
-      <button id="start" class="go" disabled>Start fight</button>
-      <p id="chart-info" class="fine"></p>
-      <p id="status" class="fine"></p>
+      <button id="start" class="go big" disabled aria-keyshortcuts="Enter">Start fight <kbd class="hint" aria-hidden="true">Enter</kbd></button>
+      <footer class="foot">
+        <p id="status" class="fine"></p>
+      </footer>
     </section>
 
-    <section id="end-card" class="stage-card" hidden aria-live="polite">
+    <section id="end-card" class="stage-card end-card" hidden aria-labelledby="banner">
+      <div class="banner">
+        <h2 id="banner" class="banner-word"></h2>
+        <p id="outcome" class="outcome-line"></p>
+      </div>
       <div class="result">
-        <p id="grade" class="grade" hidden aria-label="Grade"></p>
-        <p id="outcome" class="outcome"></p>
+        <p id="grade" class="grade" hidden></p>
+        <div class="dealt">
+          <p class="dealt-num" aria-hidden="true"><span id="dealt">0</span><span class="dealt-of"> / <span id="dealt-max">0</span></span><span class="dealt-unit">DMG</span></p>
+          <p id="dealt-share" class="dealt-share"></p>
+        </div>
       </div>
       <dl id="tally" class="tally"></dl>
       <div class="row">
-        <button id="again" class="go">Fight again</button>
+        <button id="again" class="go big" aria-keyshortcuts="Enter">Fight again <kbd class="hint" aria-hidden="true">Enter</kbd></button>
         <button id="see-results" class="ghost">Every attack</button>
       </div>
     </section>
+
+    <p id="end-announce" class="sr-only" aria-live="polite"></p>
 
     <div id="notice" class="notice" role="status" hidden></div>
 
@@ -92,6 +117,7 @@
           <label class="file">Load a chart <input id="chart-file" type="file" accept="application/json,.json" /></label>
           <button id="chart-default" disabled>Use bundled encounter</button>
         </div>
+        <p id="chart-info" class="fine"></p>
       </section>
 
       <section id="results-section">
