@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T02:31:17.949022+00:00",
+  "title": "Design System: Skeleton Crew tools",
+  "extensions": {
+    "colorMeta": {
+      "band-purple": {
+        "role": "primary",
+        "displayName": "Band Purple"
+      },
+      "now-dayglo": {
+        "role": "secondary",
+        "displayName": "Day-glo Now"
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet"
+      }
+    },
+    "typographyMeta": {
+      "time-readout": {
+        "displayName": "Time readout",
+        "purpose": "The playhead time only."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "single-column",
+        "value": "560px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default control.",
+      "html": "<button class=\"ds-btn\">Snap to onset</button>",
+      "css": ".ds-btn{font:600 13px/1 system-ui,sans-serif;padding:8px 12px;border-radius:3px;border:1px solid #2d2838;background:#1e1a26;color:#eeeaf4}.ds-btn:hover{border-color:#a06bff}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one primary action per screen.",
+      "html": "<button class=\"ds-btn-p\">Load demo track</button>",
+      "css": ".ds-btn-p{font:600 13px/1 system-ui,sans-serif;padding:8px 12px;border-radius:3px;border:1px solid #d7ff3c;background:#d7ff3c;color:#121014}"
+    },
+    {
+      "name": "Time readout",
+      "kind": "custom",
+      "refersTo": "time-readout",
+      "description": "Playhead time, the signature move.",
+      "html": "<span class=\"ds-time\">12.384 s</span>",
+      "css": ".ds-time{font:800 34px/1 'Big Shoulders Display',system-ui,sans-serif;color:#d7ff3c;font-variant-numeric:tabular-nums}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The night's flyer",
+    "overview": "Working screens that borrow a club flyer's purple band, condensed billing type and day-glo date line; controls stay standard.",
+    "keyCharacteristics": [
+      "Purple header band",
+      "Hairline panes on one sheet",
+      "Day-glo only for now"
+    ],
+    "rules": [
+      {
+        "name": "One job for day-glo",
+        "body": "Day-glo marks the playhead, the time readout, focus and the single primary action.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Divide panes with hairlines"
+    ],
+    "donts": [
+      "Rounded floating cards",
+      "Glyph icons"
+    ]
+  }
+}
