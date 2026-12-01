@@ -1,0 +1,41 @@
+:root {
+  --bg: #0b0a1f;
+  --card: #15133a;
+  --line: #3b3780;
+  --pink: #ff4fa3;
+  --cyan: #4fe3ff;
+  --text: #f6f4ff;
+  --mute: #9b97cc;
+  color-scheme: dark;
+  accent-color: var(--pink);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; background: var(--bg); color: var(--text); }
+a { color: var(--text); text-decoration-color: var(--pink); text-underline-offset: 3px; }
+:focus-visible, .file:focus-within { outline: 2px solid var(--cyan); outline-offset: 3px; }
+#stage { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+
+.bar { position: fixed; inset: 20px 24px auto; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+h1 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: var(--pink); }
+h2 { margin: 18px 0 6px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cyan); }
+.fine { margin: 0; color: var(--mute); font-size: 13px; }
+.actions, .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row { margin-top: 8px; }
+
+button, .file { font: 700 14px/1 inherit; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+button:hover:not(:disabled), .file:hover { border-color: var(--cyan); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.go { background: var(--pink); border-color: var(--pink); color: #1a0010; }
+.file input { display: none; }
+kbd { font: 700 12px ui-monospace, monospace; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+
+.status { position: fixed; left: 24px; bottom: 16px; margin: 0; color: var(--mute); font-size: 13px; }
+.card { position: fixed; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px; }
+.panel { top: 84px; right: 24px; width: min(400px, calc(100vw - 48px)); max-height: calc(100vh - 120px); overflow: auto; }
+.panel h2:first-child { margin-top: 0; }
+.slider { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mute); margin-bottom: 6px; }
+#result { top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; min-width: 300px; }
+#result p { margin: 0 0 10px; }
+.rank { font-size: 88px; font-weight: 900; line-height: 1; color: var(--pink); }
+[hidden] { display: none !important; }
