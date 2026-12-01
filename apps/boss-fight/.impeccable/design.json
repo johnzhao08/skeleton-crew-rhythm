@@ -1,34 +1,85 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-01T02:31:43.551731+00:00",
+  "generatedAt": "2026-12-01T18:19:18Z",
   "title": "Design System: The Drum Lich",
   "extensions": {
     "colorMeta": {
       "danger-purple": {
         "role": "primary",
-        "displayName": "Danger Purple"
+        "displayName": "Danger Purple",
+        "canonical": "oklch(58.8% 0.255 295)",
+        "tonalRamp": ["#0e0322", "#2d045c", "#5200a7", "#710fd9", "#934aff", "#b57aff", "#d2b8ff", "#f1e7ff"]
       },
+      "danger-purple-hi": { "role": "primary", "displayName": "Pale Danger Purple" },
       "player-orange": {
         "role": "secondary",
-        "displayName": "Player Orange"
+        "displayName": "Player Orange",
+        "canonical": "oklch(74.8% 0.176 55)",
+        "tonalRamp": ["#180500", "#441100", "#791600", "#a33400", "#cb5b00", "#f08427", "#fbbb8f", "#ffe8d3"]
       },
+      "player-orange-hi": { "role": "secondary", "displayName": "Hover Orange" },
       "ink": {
         "role": "neutral",
-        "displayName": "Violet Ink"
-      }
+        "displayName": "Violet Ink",
+        "canonical": "oklch(14.7% 0.026 298)",
+        "tonalRamp": ["#0b0b0e", "#25232a", "#413d4b", "#5f5b6b", "#827d8e", "#a6a2b2", "#cbc9d3", "#efedf2"]
+      },
+      "ink-2": { "role": "neutral", "displayName": "Ink-2" },
+      "ink-3": { "role": "neutral", "displayName": "Ink-3" },
+      "hairline": { "role": "neutral", "displayName": "Hairline" },
+      "bone": { "role": "neutral", "displayName": "Bone" },
+      "mute": { "role": "neutral", "displayName": "Mute" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The title, The Drum Lich." },
+      "banner": { "displayName": "Banner", "purpose": "VICTORY or DEFEATED, uppercase." },
+      "grade": { "displayName": "Grade", "purpose": "The stamped letter grade on a win." },
+      "countdown": { "displayName": "Countdown", "purpose": "3, 2, 1, FIGHT on the canvas, in arena units." },
+      "hud-number": { "displayName": "HUD number", "purpose": "The damage counter beside the boss, in arena units." },
+      "verdict": { "displayName": "Verdict", "purpose": "ON TIME, EARLY, LATE, MISS on the canvas, in arena units." },
+      "stat": { "displayName": "Stat", "purpose": "End-scene tally numbers." },
+      "hud-label": { "displayName": "HUD label", "purpose": "THE DRUM LICH, DMG, YOU, COMBO and tally labels, uppercase." },
+      "label": { "displayName": "Label", "purpose": "Buttons." },
+      "body": { "displayName": "Body", "purpose": "Lede, help text and fine print." },
+      "numbers": { "displayName": "Numbers", "purpose": "Every changing number: clock, health, sliders, inputs, tables." }
     },
     "shadows": [
       {
         "name": "drawer",
         "value": "-24px 0 48px rgb(0 0 0 / 0.45)",
-        "purpose": "Setup drawer over the arena."
+        "purpose": "Setup drawer over the arena. The only shadow."
       }
     ],
     "motion": [
       {
         "name": "ease-out-expo",
         "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Cards and drawer entering."
+        "purpose": "Stage cards entering (420ms), the drawer entering (300ms), button state (160ms)."
+      },
+      {
+        "name": "stamp",
+        "value": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "purpose": "The grade stamp only: 420ms from 2.2x scale after 120ms, then a two-step 6px shake at 540ms."
+      },
+      {
+        "name": "punch",
+        "value": "1 + (peak - 1) * (1 - age / settle)^3",
+        "purpose": "Canvas HUD pops on song time: damage counter 1.45x/0.16s, chips 1.6x/0.12s, combo 1.35x/0.12s, verdict 1.4x/0.12s, countdown 1.6x/0.18s. Capped at 1.1x with reduced motion."
+      },
+      {
+        "name": "damage-fade",
+        "value": "hold 0.6s, smoothstep fade 2.4s to 0.35 alpha",
+        "purpose": "The damage counter returning to rest after a hit."
+      },
+      {
+        "name": "health-ghost",
+        "value": "hold 0.35s, ease-out cubic drain until 0.9s",
+        "purpose": "The bone ghost on the player health bar."
+      },
+      {
+        "name": "outro",
+        "value": "1400ms",
+        "purpose": "Boss death or player shatter after the song stops; wall clock, nothing judged."
       }
     ],
     "breakpoints": [
@@ -43,31 +94,103 @@
       "name": "Go Button",
       "kind": "button",
       "refersTo": "button-go",
-      "description": "The player's action.",
-      "html": "<button class=\"ds-go\">Start fight</button>",
-      "css": ".ds-go{font:600 16px/1 Unbounded,system-ui,sans-serif;background:#ff8a1f;color:#0c0814;border:1px solid #ff8a1f;border-radius:4px;padding:16px 30px}.ds-go:hover{background:#ffa954}"
+      "description": "The player's action, Start fight or Fight again, with its Enter key inside.",
+      "html": "<button class=\"ds-go\">Start fight <kbd class=\"ds-hint\">Enter</kbd></button>",
+      "css": ".ds-go{display:inline-flex;align-items:center;gap:14px;font:800 18px/1 Unbounded,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;background:#ff8a1f;color:#0c0814;border:1px solid #ff8a1f;border-radius:4px;padding:20px 22px 20px 28px;cursor:pointer;transition:background 160ms cubic-bezier(.16,1,.3,1),transform 90ms cubic-bezier(.16,1,.3,1)}.ds-go:hover{background:#ffa954;border-color:#ffa954}.ds-go:active{transform:translateY(2px)}.ds-go:focus-visible{outline:3px solid #c3a0ff;outline-offset:4px}.ds-hint{font:600 10px/1 'Martian Mono',ui-monospace,monospace;text-transform:none;padding:5px 7px;color:#0c0814;background:rgb(12 8 20 / .14);border:1px solid rgb(12 8 20 / .35);border-radius:3px}"
+    },
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Drawer and secondary actions.",
+      "html": "<button class=\"ds-btn\">Tap test</button>",
+      "css": ".ds-btn{font:600 13px/1 Unbounded,system-ui,sans-serif;letter-spacing:.01em;color:#f3ecff;background:#1f1531;border:1px solid #3a2a58;border-radius:4px;padding:10px 14px;cursor:pointer;transition:border-color 160ms cubic-bezier(.16,1,.3,1),transform 160ms cubic-bezier(.16,1,.3,1)}.ds-btn:hover{border-color:#c3a0ff}.ds-btn:active{transform:translateY(1px)}.ds-btn:focus-visible{outline:2px solid #c3a0ff;outline-offset:3px}.ds-btn:disabled{color:#b1a3cc;opacity:.5;cursor:default}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Setup, Stop fight, Close, Every attack.",
+      "html": "<button class=\"ds-ghost\">Setup</button>",
+      "css": ".ds-ghost{font:600 13px/1 Unbounded,system-ui,sans-serif;letter-spacing:.01em;color:#f3ecff;background:transparent;border:1px solid #3a2a58;border-radius:4px;padding:10px 14px;cursor:pointer;transition:border-color 160ms cubic-bezier(.16,1,.3,1)}.ds-ghost:hover{border-color:#c3a0ff}.ds-ghost:focus-visible{outline:2px solid #c3a0ff;outline-offset:3px}"
+    },
+    {
+      "name": "Arrow Keycap",
+      "kind": "custom",
+      "refersTo": "keycap",
+      "description": "A control key on the title scene: arrow triangle with its WASD letter.",
+      "html": "<span class=\"ds-key\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M8 3l5 7H3z\"/></svg><b>W</b></span>",
+      "css": ".ds-key{width:52px;height:52px;border-radius:4px;background:#1f1531;border:1px solid #3a2a58;display:grid;place-items:center;position:relative}.ds-key svg{width:22px;height:22px;fill:#c3a0ff}.ds-key b{position:absolute;right:5px;bottom:3px;font:600 9px 'Martian Mono',ui-monospace,monospace;color:#b1a3cc}"
+    },
+    {
+      "name": "Inline Key",
+      "kind": "chip",
+      "refersTo": "kbd",
+      "description": "A key named in help text.",
+      "html": "<kbd class=\"ds-kbd\">Space</kbd>",
+      "css": ".ds-kbd{font:500 11px 'Martian Mono',ui-monospace,monospace;padding:1px 6px;background:#1f1531;border:1px solid #3a2a58;border-radius:3px;color:#f3ecff}"
+    },
+    {
+      "name": "Number Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Setup name and hitch length fields.",
+      "html": "<input class=\"ds-input\" type=\"number\" value=\"300\">",
+      "css": ".ds-input{font:500 13px 'Martian Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;color:#f3ecff;background:#0c0814;border:1px solid #3a2a58;border-radius:4px;padding:8px 10px;width:5.5em}.ds-input:hover{border-color:#c3a0ff}.ds-input:focus-visible{outline:2px solid #c3a0ff;outline-offset:3px}"
+    },
+    {
+      "name": "End Tally",
+      "kind": "custom",
+      "refersTo": "stat",
+      "description": "End-scene counts; parries orange, hits taken pale purple.",
+      "html": "<dl class=\"ds-tally\"><div><dt>parries</dt><dd class=\"ds-parry\">71</dd></div><div><dt>glances</dt><dd>9</dd></div><div><dt>hits taken</dt><dd class=\"ds-taken\">8</dd></div><div><dt>max combo</dt><dd>34</dd></div></dl>",
+      "css": ".ds-tally{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;gap:10px 30px;margin:0;color:#f3ecff}.ds-tally div{display:flex;flex-direction:column;gap:6px}.ds-tally dt{font:600 10px Unbounded,system-ui,sans-serif;letter-spacing:.08em;color:#b1a3cc;text-transform:uppercase}.ds-tally dd{order:-1;margin:0;font:800 34px/1 Unbounded,system-ui,sans-serif;font-variant-numeric:tabular-nums}.ds-parry{color:#ff8a1f}.ds-taken{color:#c3a0ff}"
+    },
+    {
+      "name": "Notice",
+      "kind": "card",
+      "refersTo": "notice",
+      "description": "A status message over the arena.",
+      "html": "<div class=\"ds-notice\" role=\"status\">Chart loaded: 88 attacks.</div>",
+      "css": ".ds-notice{max-width:640px;padding:10px 16px;border-radius:4px;background:#1f1531;border:1px solid #8f45ff;color:#f3ecff;font:400 13px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}"
     }
   ],
   "narrative": {
     "northStar": "The song is the boss",
-    "overview": "Flat shapes on violet black; purple threatens, orange answers, the beat moves everything.",
+    "overview": "This is a Just Shapes & Beats style arena on a violet-black ground. Everything on the canvas is flat geometry with no outlines, gradients or glow. The boss is a spiked purple star with one eye. Attacks are purple lanes that fill from the screen edge toward the player on the beat. The player is an orange block, and an on-time parry throws an orange square back at the boss.\n\nEverything drawn during the fight is a function of visual song time (`v.t`): the beat pulse, attacks, shield flash, shake, the damage counter and its chips, the health ghost, the combo, the countdown and the judgement. The HUD is drawn on the same canvas in the same two colours, so it reads as part of the game rather than a page laid over it. The HTML around the canvas (title scene, end scene, Setup drawer) uses the same palette and the same two typefaces.",
     "keyCharacteristics": [
-      "Flat geometry",
-      "Two-colour rule",
-      "Song-time motion"
+      "Flat filled shapes only, on the canvas and in the SVG keycaps and song jacket.",
+      "Two hues: purple for the boss's side, orange for the player's side, with bone and mute as neutrals.",
+      "Motion from song time; numbers punch on events and settle.",
+      "Unbounded for every display word and HUD label, Martian Mono for every number that changes."
     ],
     "rules": [
       {
-        "name": "Two colours, two sides",
-        "body": "Purple is the boss's, orange is the player's.",
+        "name": "The Two Sides Rule",
+        "body": "Purple belongs to the boss and orange to the player. Orange never goes on chrome such as sliders, focus rings or tables, and purple never goes on the player. A neutral flash (bone) is allowed on either side.",
         "section": "colors"
+      },
+      {
+        "name": "The Steady Digits Rule",
+        "body": "A number that changes is drawn with tabular figures: `font-variant-numeric: tabular-nums` in HTML, and every digit in a \"0\"-wide cell on the canvas.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Fill Rule",
+        "body": "Every arena shape is a solid fill. Rings are filled annuli, never strokes.",
+        "section": "shapes"
       }
     ],
     "dos": [
-      "Drive motion from song time"
+      "**Do** derive any new canvas motion during a fight from visual song time (`v.t`) and events stamped in it, never wall time. The outro (1400 ms) and the end-scene count-up run on the wall clock only because the song has stopped.",
+      "**Do** make HUD numbers punch on their event and settle back, using the shared `punch` and `fadeAfter` curves.",
+      "**Do** honour `prefers-reduced-motion`: CSS animations and transitions off, no shake, the beat pulse at 0.4, punches capped at 1.1×, no judgement lift and no count-up.",
+      "**Do** use the ease-out curve `cubic-bezier(0.16, 1, 0.3, 1)` for cards, the drawer and button state, and keep the back ease `cubic-bezier(0.34, 1.56, 0.64, 1)` for the grade stamp alone."
     ],
     "donts": [
-      "Glow, outlines, gradients"
+      "**Don't** add outlines, gradients or glow to arena shapes.",
+      "**Don't** add a third hue to the arena.",
+      "**Don't** put orange on the boss's side or on chrome, or purple on the player."
     ]
   }
 }

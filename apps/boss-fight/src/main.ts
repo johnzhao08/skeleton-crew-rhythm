@@ -7,7 +7,7 @@ import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import bundled from "./encounter.chart.json" with { type: "json" };
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { fightGrade, OUTRO_MS, outroProgress, slamDirection } from "./visuals.ts";
+import { countdownTimes, damageTaken, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -32,6 +32,18 @@ let pressDir: Direction | null = null;
 let outro: { kind: "won" | "lost"; startMs: number } | null = null;
 let outroTimer: ReturnType<typeof setTimeout> | null = null;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+// HUD events, each stamped in visual song time (the same time base as `feedback.at`).
+let hits: Hit[] = [];
+let playerHits: { at: number; hp: number }[] = [];
+let comboAt = -Infinity;
+/** Visual song time of the latest frame, to stamp judgements scored outside the frame loop. */
+let lastVisual = 0;
+/** Length of the song in use, seconds, for the progress line. */
+let songEnd = 0;
+let span: { start: number; end: number } | null = null;
+/** Visual song time of the fight's first warning: the countdown's FIGHT. */
+let go: number | null = null;
+let starting = false;
 
 /** "ON TIME +3 ms", "EARLY −62 ms", "LATE +80 ms" or "MISS". */
 function feedbackText(j: Judgement): string {
@@ -51,12 +63,15 @@ function useChart(chart: Chart, source: string): void {
   if (!next.ok || !next.notes.length) return notice(`Cannot fight this chart (${source}): ${next.errors.slice(0, 3).join("; ") || "it has no judged slams"}`);
   const track = trackFor(chart, [custom], song);
   if (track) runtime.setBuffer(track.buffer);
+  songEnd = track?.buffer.duration ?? chart.recording.duration ?? 0;
   const match = track ? matchRecording(chart.recording, track.recording) : null;
   notice(match && !match.ok ? `${match.reason}. The slams may not line up with the music.` : null);
   current = next;
   timeline = new CueTimeline(next.compiled.cues);
   runtime.setChart(next.compiled, (c) => (c.kind === "warning" ? (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.25, duration: 0.12 }) : null));
   score = FIGHT.newScore(next.notes.map(FIGHT.damage));
+  $("slam-count").textContent = String(next.notes.length);
+  $("song-title").textContent = chart.title ?? chart.recording.name;
   $("chart-info").textContent = `${source} · ${chart.title ?? chart.recording.name} · ${next.notes.length} slams · first slam at ${fmt(next.notes[0]!.start)} s in the recording`;
   button("start").disabled = false;
   button("chart-default").disabled = source === "bundled encounter";
@@ -77,23 +92,45 @@ $("chart-default").onclick = () => void (!play.active && useChart(bundled as Cha
 
 // ---------- Fight ----------
 async function startFight(): Promise<void> {
-  if (!current || play.active || author.recording) return;
+  if (!current || play.active || author.recording || starting) return;
+  starting = true;
+  try {
+    await beginFight(current);
+  } finally {
+    starting = false;
+  }
+}
+
+async function beginFight(current: Song): Promise<void> {
   calibrator.cancelTapTest();
   if (ctx.state !== "running") await ctx.resume();
   const firstWarning = Math.min(...current.compiled.cues.map((c) => c.start));
+  // Start early enough for the 3-2-1 countdown on the beats before the first warning. A start
+  // before 0 s is silence on the audio timeline, so the count still runs on the audio clock.
+  const three = countdownTimes(current.compiled.grid ?? null, firstWarning)[0]!;
+  const from = Math.min(Math.max(0, firstWarning - 2), three - 0.4);
   score = FIGHT.newScore(current.notes.map(FIGHT.damage));
   rows.clear();
   verdicts.clear();
   feedback = null;
+  hits = [];
+  playerHits = [];
+  comboAt = -Infinity;
+  pressAt = -Infinity;
+  pressDir = null;
+  span = { start: from, end: songEnd };
+  go = firstWarning;
   outro = null;
   if (outroTimer) clearTimeout(outroTimer);
+  cancelAnimationFrame(countUp);
   $("results").querySelector("tbody")!.replaceChildren();
   $("results-empty").hidden = false;
   $("outcome").textContent = "";
+  $("end-announce").textContent = "";
   showPanel(false);
   $("title-card").hidden = true;
   $("end-card").hidden = true;
-  await play.start(current.targets, { from: Math.max(0, firstWarning - 2), calibration: calibrator.calibration });
+  await play.start(current.targets, { from, calibration: calibrator.calibration });
   button("start").disabled = true;
   button("stop").hidden = false;
   showStatus();
@@ -101,8 +138,14 @@ async function startFight(): Promise<void> {
 
 function scoreJudgement(j: Judgement): void {
   const note = current!.compiled.byId.get(j.targetId);
-  const { score: next, event } = FIGHT.apply(score!, j, note ? FIGHT.damage(note) : 0);
+  const before = score!;
+  const { score: next, event } = FIGHT.apply(before, j, note ? FIGHT.damage(note) : 0);
   score = next;
+  // The boss's counter pops as the parry bolt lands (most of the way through the strike),
+  // or now if this judgement arrived later than that.
+  if (event.foeDamage > 0) hits.push({ at: Math.max(lastVisual, (note?.start ?? lastVisual) + STRIKE * 0.7), amount: event.foeDamage });
+  if (event.playerDamage > 0 && next.player) playerHits.push({ at: Math.max(lastVisual, note?.start ?? lastVisual), hp: next.player.hp });
+  if (next.combo > before.combo) comboAt = lastVisual;
   rows.set(j.targetId, { j, event });
 }
 
@@ -113,36 +156,101 @@ function endFight(reason: "ended" | "stopped"): void {
     for (const j of play.finish()) scoreJudgement(j);
     score = FIGHT.finish(score);
   } else play.stop();
+  // Song time freezes now: a shield raised by the last press would stay up behind the end scene.
+  pressAt = -Infinity;
+  pressDir = null;
   const o = score.outcome;
-  $("outcome").textContent = o === "won" ? "The Drum Lich falls." : o === "lost" ? "You shattered." : "Fight stopped.";
-  $("outcome").className = `outcome ${o}`;
-  const grade = fightGrade(score);
-  $("grade").hidden = grade === null;
-  $("grade").textContent = grade ?? "";
+  const end = $("end-card");
+  end.dataset.outcome = o;
+  $("banner").textContent = o === "won" ? "Victory" : o === "lost" ? "Defeated" : "Fight stopped";
+  $("outcome").textContent = o === "won" ? "The Drum Lich falls." : o === "lost" ? "You shattered." : "Nothing was decided. Start again when you are ready.";
+  renderGrade(fightGrade(score));
   renderTally();
   renderResults();
   if (o === "won" || o === "lost") {
     outro = { kind: o, startMs: performance.now() };
-    outroTimer = setTimeout(() => ($("end-card").hidden = false), OUTRO_MS + 150);
-  } else $("end-card").hidden = false;
+    outroTimer = setTimeout(showEnd, OUTRO_MS + 150);
+  } else showEnd();
   button("start").disabled = false;
   button("stop").hidden = true;
   button("replay").disabled = !play.lastRun?.inputs.length;
 }
 
+/** The letter, with any + or − set as a smaller superscript. Absent on a loss or a stop. */
+function renderGrade(grade: string | null): void {
+  const el = $("grade");
+  el.hidden = grade === null;
+  if (!grade) return el.replaceChildren();
+  const mod = grade.slice(1);
+  // Screen readers get "Grade A minus"; the visible letter and superscript stay as drawn.
+  const prefix = document.createElement("span");
+  prefix.className = "sr-only";
+  prefix.textContent = "Grade ";
+  const sup = document.createElement("sup");
+  sup.textContent = mod === "-" ? "−" : mod;
+  sup.setAttribute("aria-hidden", "true");
+  const spoken = document.createElement("span");
+  spoken.className = "sr-only";
+  spoken.textContent = mod === "-" ? " minus" : " plus";
+  el.replaceChildren(prefix, grade[0]!, ...(mod ? [sup, spoken] : []));
+}
+
 function renderTally(): void {
   const counts: Record<Verdict, number> = { "on-time": 0, early: 0, late: 0, miss: 0 };
   for (const { j } of rows.values()) counts[j.verdict]++;
+  const stats: [label: string, value: number, cls: string][] = [
+    ["parries", counts["on-time"], "parry"],
+    ["glances", counts.early + counts.late, ""],
+    ["hits taken", counts.miss, "taken"],
+    ["max combo", score?.maxCombo ?? 0, ""],
+  ];
   $("tally").replaceChildren(
-    ...([["on-time", "on time"], ["early", "early"], ["late", "late"], ["miss", "missed"]] as const).flatMap(([v, label]) => {
+    ...stats.map(([label, value, cls]) => {
+      const group = document.createElement("div");
       const dt = document.createElement("dt");
       const dd = document.createElement("dd");
       dt.textContent = label;
-      dd.textContent = String(counts[v]);
-      dd.className = v;
-      return [dt, dd];
+      dd.textContent = String(value);
+      if (cls) dd.className = cls;
+      group.append(dt, dd);
+      return group;
     }),
   );
+}
+
+let countUp = 0;
+/** Show the end scene; the damage dealt counts up from 0 (results screen only, so wall-clock animation is fine). */
+function showEnd(): void {
+  const end = $("end-card");
+  end.hidden = false;
+  const dealt = Math.round(score ? damageTaken(score) : 0);
+  const max = Math.round(score?.foe?.max ?? 0);
+  $("dealt-max").textContent = String(max);
+  $("dealt-share").textContent = `${max ? Math.round((dealt / max) * 100) : 0}% of the lich's health`;
+  announceEnd(dealt, max);
+  cancelAnimationFrame(countUp);
+  const set = (n: number) => ($("dealt").textContent = String(n));
+  if (reducedMotion.matches) set(dealt);
+  else {
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / 900);
+      set(Math.round(dealt * (1 - (1 - k) ** 3)));
+      if (k < 1) countUp = requestAnimationFrame(step);
+    };
+    set(0);
+    countUp = requestAnimationFrame(step);
+  }
+  button("again").focus({ preventScroll: true });
+}
+
+/** One sentence for screen readers when the end scene shows, with the final damage (the visible number counts up). */
+function announceEnd(dealt: number, max: number): void {
+  const o = score?.outcome;
+  const grade = score ? fightGrade(score) : null;
+  const spokenGrade = grade ? ` Grade ${grade[0]}${grade[1] === "-" ? " minus" : grade[1] === "+" ? " plus" : ""}.` : "";
+  const word = o === "won" ? "Victory." : o === "lost" ? "Defeated." : "Fight stopped.";
+  $("end-announce").textContent = `${word}${spokenGrade} ${dealt} of ${max} damage.`;
 }
 
 function renderResults(): void {
@@ -313,6 +421,17 @@ function showStatus(): void {
 // judged from the event's own timestamp whenever this handler happens to run.
 function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   const el = e.target as HTMLElement;
+  // Enter starts the fight from the title and end screens. A focused button or link handles
+  // Enter itself, and nothing starts while typing or while the setup drawer is open.
+  if (type === "down" && (e.code === "Enter" || e.code === "NumpadEnter")) {
+    const onScreen = !$("title-card").hidden || !$("end-card").hidden;
+    const typing = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
+    if (onScreen && $("panel").hidden && !typing && el.tagName !== "BUTTON" && el.tagName !== "A" && !e.repeat) {
+      e.preventDefault();
+      void startFight();
+    }
+    return;
+  }
   if (el.tagName === "INPUT" && (el as HTMLInputElement).type !== "range") return;
   if (e.code === "Space" && calibrator.tapping) {
     e.preventDefault();
@@ -335,22 +454,30 @@ window.addEventListener("keyup", (e) => onKey(e, "up"));
 function frame(): void {
   if (!runtime.running && !author.recording) runtime.calibration = calibrator.calibration;
   const { frame: f, updated, finals } = play.frame();
+  lastVisual = f.visual;
   const latest = updated.at(-1);
   if (latest) feedback = { text: feedbackText(latest), verdict: latest.verdict, at: f.visual };
   for (const j of updated) verdicts.set(j.targetId, j.verdict);
   for (const j of finals) scoreJudgement(j);
   if (finals.length) renderResults();
   if (play.active && score?.outcome === "lost") endFight("ended");
+  // A stopped fight freezes song time: drop its frozen lanes and verdict behind the end screen.
+  const live = play.active || author.recording || outro !== null;
   drawArena($<HTMLCanvasElement>("arena"), {
     t: f.visual,
-    timeline,
+    timeline: live ? timeline : null,
     grid: current?.compiled.grid ?? null,
     combat: score,
     verdicts,
-    feedback,
+    feedback: live ? feedback : null,
     pressAt,
     pressDir,
     reducedMotion: reducedMotion.matches,
+    hits,
+    playerHits,
+    comboAt,
+    go: play.active ? go : null,
+    span: play.active || outro ? span : null,
     outro: outro ? { kind: outro.kind, progress: outroProgress(outro.startMs, performance.now()) } : null,
   });
   requestAnimationFrame(frame);
