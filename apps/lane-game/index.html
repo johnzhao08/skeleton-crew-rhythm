@@ -35,9 +35,16 @@
       <p class="fine"><kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>Space</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, one per lane. Hold a key through a hold note and let go at its end.</p>
 
       <h2>Calibration</h2>
+      <p class="fine">Tap any lane key on each of 16 clicks to measure your setup, then adjust by hand. Note times in the chart never change.</p>
+      <div class="row">
+        <label class="slider">Setup <input id="setup" size="10" /></label>
+        <button id="tap-start">Tap test</button>
+        <button id="tap-stop" disabled>Stop</button>
+      </div>
+      <p id="tap-result" class="fine"></p>
       <label class="slider">Input offset <input id="in-off" type="range" min="-200" max="200" value="0" /> <output id="in-off-v">0 ms</output></label>
       <label class="slider">Visual offset <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
-      <button id="cal-save">Save for this setup</button>
+      <div class="row"><button id="cal-save">Save for this setup</button><span id="cal-status" class="fine"></span></div>
 
       <h2>Make a chart</h2>
       <p class="fine">Record a take: the song plays with a click on each beat. Tap the lane keys, or hold them for a hold note. Each press snaps to the nearest quarter beat. Takes add up.</p>
