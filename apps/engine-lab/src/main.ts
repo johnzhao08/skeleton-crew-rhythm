@@ -54,6 +54,7 @@ import {
 import { encodeWav, generateDemoTrack, type DemoTrack } from "@skeleton-crew/engine/fixtures";
 import { drawStage } from "./stage.ts";
 import { Waveform } from "./waveform.ts";
+import { setReadout } from "./readout.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const fmt = (t: number, d = 3) => (Number.isFinite(t) ? t.toFixed(d) : "—");
@@ -1019,7 +1020,7 @@ function frame(): void {
       selectedId,
       truthBeats: track.truth?.beats,
     });
-    $("time").textContent = `${fmt(heard)} s`;
+    setReadout($("time"), `${fmt(heard)} s`);
     const tempo = analysis ? tempoAt(analysis.tempo.segments, heard) : undefined;
     const tempoText = !tempo ? "—" : tempo.steady ? `${tempo.bpm.toFixed(1)} BPM` : `~${Math.round(tempo.bpm)} BPM (free tempo)`;
     $("bpm").textContent = compiled?.grid ? `${tempoText} · beat ${compiled.grid.beatAt(heard).toFixed(2)}` : tempoText;

@@ -30,6 +30,7 @@ import { encodeWav, generateDemoTrack } from "@skeleton-crew/engine/fixtures";
 import { addCueAt, addFade, addImpact, EDITOR_KINDS, removeCue, snapCue } from "./authoring.ts";
 import { drawStage } from "./stage.ts";
 import { Waveform } from "./waveform.ts";
+import { setReadout } from "./readout.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -409,7 +410,7 @@ function frame(): void {
     if (transport.isPlaying && (t > viewStart + span * 0.85 || t < viewStart)) viewStart = Math.max(0, t - span * 0.15);
     if (!transport.isPlaying && (t < viewStart || t > viewStart + span)) viewStart = Math.max(0, t - span * 0.5);
     waveform.draw({ start: viewStart, end: viewStart + span, playhead: t, beats: chart.beats, onsets: chart.onsets, cues: compiled?.cues ?? [], selectedId: selectedMarkerId, selectedCueId });
-    $("time").textContent = `${fmt(t)} s`;
+    setReadout($("time"), `${fmt(t)} s`);
     $("bpm").textContent = compiled?.grid ? `${compiled.grid.bpmAt(t).toFixed(1)} BPM · beat ${compiled.grid.beatAt(t).toFixed(2)}` : "";
     const active = f.cues.active.filter((a) => a.cue.kind !== "audition");
     $("active").textContent = active.length ? active.map((a) => `${a.cue.id} ${(a.progress * 100).toFixed(0)}%`).join(" · ") : "No active cues.";

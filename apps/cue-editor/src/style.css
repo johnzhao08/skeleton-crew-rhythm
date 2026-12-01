@@ -109,7 +109,9 @@ input:hover, select:hover { border-color: var(--accent); }
 .slider input { flex: 1; }
 
 /* The time readout: set times, in day-glo */
-#time { font: 800 34px/1 var(--display); color: var(--now); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; min-width: 5.2ch; }
+/* The display face has no tabular digits, so each digit sits in a fixed cell (see readout.ts). */
+#time { font: 800 34px/1 var(--display); color: var(--now); letter-spacing: 0.01em; display: inline-flex; justify-content: flex-end; min-width: 4.2em; white-space: pre; }
+#time .d { display: inline-block; width: 0.5em; text-align: center; }
 #bpm { font: 500 13px var(--mono); }
 
 canvas { width: 100%; display: block; border-radius: 0; background: var(--well); cursor: crosshair; }
