@@ -1,0 +1,55 @@
+import { compileChart, createChart, CueTimeline, type Marker } from "@skeleton-crew/engine";
+import { describe, expect, it } from "vitest";
+import { buildEncounter, FIGHT_KINDS, loadEncounter } from "../src/encounter.ts";
+import { attacksAt, beatPulse } from "../src/visuals.ts";
+
+const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
+const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
+const rec = { name: "t.wav", sha256: "ab", byteLength: 1, duration: 30 };
+const base = () =>
+  createChart(rec, { beats: Array.from({ length: 13 }, (_, i) => beat(`b-${i}`, 10 + i * 0.5)), onsets: [onset("o1", 12), onset("o2", 12.5)] });
+
+describe("attacksAt", () => {
+  // Two snares one beat apart, each with a two-beat windup, so the windups overlap from 11.5 s to 12 s.
+  const enc = loadEncounter(buildEncounter(base(), [12, 12.5]));
+  const tl = new CueTimeline(enc.compiled.cues);
+
+  it("lists every attack winding up at once, in slam order, with its direction and progress", () => {
+    const a = attacksAt(tl, 11.75);
+    expect(a.map((x) => [x.id, x.direction, x.state])).toEqual([
+      ["slam1", "left", "windup"],
+      ["slam2", "right", "windup"],
+    ]);
+    expect(a[0]!.progress).toBeCloseTo(0.75, 6);
+    expect(a[1]!.progress).toBeCloseTo(0.25, 6);
+  });
+
+  it("strikes for 300 ms after each slam while the next one still winds up", () => {
+    const a = attacksAt(tl, 12.15);
+    expect(a.map((x) => [x.id, x.state])).toEqual([["slam1", "strike"], ["slam2", "windup"]]);
+    expect(a[0]!.progress).toBeCloseTo(0.5, 6);
+  });
+
+  it("is empty before any windup and after the last strike, and the same after a seek", () => {
+    expect(attacksAt(tl, 10.5)).toEqual([]);
+    expect(attacksAt(tl, 13)).toEqual([]);
+    const at = attacksAt(tl, 11.8);
+    attacksAt(tl, 25);
+    expect(attacksAt(tl, 11.8)).toEqual(at);
+  });
+});
+
+describe("beatPulse", () => {
+  const grid = compileChart(base(), { kinds: FIGHT_KINDS }).grid!;
+
+  it("is 1 on a beat and decays to 0 before the next one", () => {
+    expect(beatPulse(grid, 11)).toBeCloseTo(1, 6);
+    expect(beatPulse(grid, 11.25)).toBeLessThan(0.2);
+    expect(beatPulse(grid, 11.25)).toBeGreaterThanOrEqual(0);
+    expect(beatPulse(grid, 11.05)).toBeGreaterThan(beatPulse(grid, 11.2));
+  });
+
+  it("is 0 with no beat map", () => {
+    expect(beatPulse(null, 11)).toBe(0);
+  });
+});
