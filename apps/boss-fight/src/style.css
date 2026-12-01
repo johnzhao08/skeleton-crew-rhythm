@@ -48,7 +48,7 @@ a:hover { text-decoration-color: var(--orange); }
 
 #arena { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 
-/* Top bar: credit left, actions right. Sits above the boss health line. */
+/* Top bar: the fight's actions, top right, clear of the nameplate. */
 .topbar {
   position: fixed;
   inset: 64px 28px auto;
@@ -60,7 +60,6 @@ a:hover { text-decoration-color: var(--orange); }
 }
 .topbar > * { pointer-events: auto; }
 .topbar-actions { display: flex; gap: 8px; margin-left: auto; }
-.credit { margin: 0; color: var(--mute); font-size: 13px; }
 
 /* Buttons */
 button, .file {
@@ -87,6 +86,31 @@ button.go {
 }
 button.go:hover:not(:disabled) { background: var(--orange-hi); border-color: var(--orange-hi); }
 button[hidden] { display: none; }
+
+/* The game button: chunky, uppercase, pressed down on click, with its key inside. */
+button.go.big {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font: 800 18px/1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 20px 22px 20px 28px;
+  transition: background 160ms var(--ease), transform 90ms var(--ease);
+}
+button.go.big:active:not(:disabled) { transform: translateY(2px); }
+button.go:focus-visible { outline: 3px solid var(--purple-hi); outline-offset: 4px; }
+kbd.hint {
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 5px 7px;
+  color: var(--ink);
+  background: rgb(12 8 20 / 0.14);
+  border: 1px solid rgb(12 8 20 / 0.35);
+  border-radius: 3px;
+}
+button.go:disabled kbd.hint { opacity: 0.6; }
 .file input { display: none; }
 .file:focus-within { outline: 2px solid var(--purple-hi); outline-offset: 3px; }
 
@@ -100,7 +124,7 @@ button[hidden] { display: none; }
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 22px;
+  gap: 20px;
   animation: card-in 420ms var(--ease) both;
 }
 .stage-card[hidden] { display: none; }
@@ -112,7 +136,20 @@ h1 {
   letter-spacing: -0.03em;
   text-wrap: balance;
 }
-.lede { margin: 0; max-width: 36ch; color: var(--mute); font-size: 16px; }
+.lockup { display: flex; flex-direction: column; gap: 16px; }
+.lede { margin: 0; max-width: 36ch; color: var(--mute); font-size: 16px; text-wrap: pretty; }
+
+/* Song plate: jacket square, title, artist, slam count and the music credit. */
+.plate { display: flex; align-items: center; gap: 16px; }
+.jacket { width: 64px; height: 64px; flex: none; display: block; }
+.plate-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.plate-text p { margin: 0; }
+.song { font: 700 17px/1.15 var(--display); letter-spacing: -0.01em; }
+.artist { color: var(--mute); font-size: 14px; }
+.plate-meta { color: var(--mute); font: 500 11px/1.5 var(--mono); font-variant-numeric: tabular-nums; }
+#slam-count { color: var(--bone); }
+.foot { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.foot .fine { font-size: 12px; }
 .fine { margin: 0; color: var(--mute); font: 400 13px/1.5 var(--body); font-variant-numeric: tabular-nums; }
 .fine:empty { display: none; }
 .kb-note { display: none; margin: 0; color: var(--purple-hi); font-size: 14px; }
@@ -140,16 +177,44 @@ h1 {
 .k-down { grid-area: down; }
 .k-right { grid-area: right; }
 
-.outcome { margin: 0; font: 800 clamp(36px, 4.4vw, 64px)/0.95 var(--display); letter-spacing: -0.03em; text-wrap: balance; }
-.outcome.won { color: var(--orange); }
-.outcome.lost { color: var(--purple-hi); }
-.result { display: flex; align-items: center; gap: 22px; }
-.grade { margin: 0; font: 900 clamp(72px, 8vw, 120px)/0.85 var(--display); letter-spacing: -0.04em; color: var(--orange); }
+/* End scene */
+.end-card { gap: 26px; }
+.banner { display: flex; flex-direction: column; gap: 10px; }
+.banner-word {
+  margin: 0;
+  font: 800 clamp(44px, 4.6vw, 80px)/0.9 var(--display);
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  color: var(--bone);
+}
+.end-card[data-outcome="won"] .banner-word { color: var(--orange); }
+.end-card[data-outcome="lost"] .banner-word { color: var(--purple-hi); }
+.end-card[data-outcome="playing"] .banner-word { font-size: clamp(36px, 3.6vw, 60px); }
+.outcome-line { margin: 0; color: var(--mute); font-size: 16px; }
+.result { display: flex; align-items: center; gap: 28px; }
+.grade {
+  margin: 0;
+  font: 900 160px/0.8 var(--display);
+  letter-spacing: -0.04em;
+  color: var(--orange);
+  animation: stamp 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms both, stamp-shake 140ms steps(2, jump-none) 540ms;
+}
+.grade sup { font-size: 0.42em; vertical-align: top; position: relative; top: 0.06em; margin-left: 0.04em; letter-spacing: 0; }
 .grade[hidden] { display: none; }
-.tally { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 28px; margin: 0; }
-.tally dt { font: 500 11px var(--mono); color: var(--mute); text-transform: lowercase; }
-.tally dd { margin: 0; font: 700 28px/1 var(--display); grid-row: 2; font-variant-numeric: tabular-nums; }
-.tally .on-time { color: var(--orange); }
+@keyframes stamp { from { scale: 2.2; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes stamp-shake { 0% { translate: 6px 0; } 50% { translate: -6px 0; } 100% { translate: 0 0; } }
+.dealt { display: flex; flex-direction: column; gap: 6px; }
+.dealt p { margin: 0; }
+.dealt-num { font: 800 44px/1 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dealt-of { color: var(--mute); font-weight: 600; font-size: 0.55em; letter-spacing: 0; }
+.dealt-unit { color: var(--mute); font: 700 13px var(--display); letter-spacing: 0.08em; margin-left: 10px; }
+.dealt-share { color: var(--mute); font: 500 12px var(--mono); font-variant-numeric: tabular-nums; }
+.tally { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 10px 30px; margin: 0; }
+.tally div { display: flex; flex-direction: column; gap: 6px; }
+.tally dt { font: 600 10px var(--display); letter-spacing: 0.08em; color: var(--mute); text-transform: uppercase; }
+.tally dd { order: -1; margin: 0; font: 800 34px/1 var(--display); font-variant-numeric: tabular-nums; }
+.tally .parry { color: var(--orange); }
+.tally .taken { color: var(--purple-hi); }
 .row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 
 .notice {
@@ -224,7 +289,18 @@ tbody tr:last-child td { border-bottom: 0; }
   @keyframes card-in { from { opacity: 0; } }
   .keys { display: none; }
   .kb-note { display: block; }
-  .credit { font-size: 12px; }
+  .stage-card { max-height: calc(100vh - 140px); overflow-y: auto; scrollbar-color: var(--mute) transparent; }
+  h1 { font-size: 40px; }
+  .lockup { gap: 8px; }
+  .lede { font-size: 14px; }
+  .jacket { width: 48px; height: 48px; }
+  .end-card { gap: 18px; }
+  .banner-word, .end-card[data-outcome="playing"] .banner-word { font-size: 40px; }
+  .grade { font-size: 96px; }
+  .dealt-num { font-size: 30px; }
+  .tally { grid-template-columns: repeat(2, auto); gap: 12px 28px; }
+  .tally dd { font-size: 26px; }
+  button.go.big { font-size: 16px; padding: 16px 18px 16px 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
