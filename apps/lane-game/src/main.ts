@@ -1,17 +1,24 @@
 // Night Lanes' screens. Every rule and timing decision lives in the skeleton: the engine
 // (Calibrator, PlaySession), the editor (AuthoringSession) and the game's settings
 // (src/game.ts). This file only draws and forwards input.
-import { Calibrator, CueTimeline, InterruptionWatcher, PlaySession, RhythmRuntime, type Chart, type Judgement } from "@skeleton-crew/engine";
+import {
+  Calibrator, CueTimeline, InterruptionWatcher, PlaySession, RhythmRuntime, visualSongTime, type BeatGrid, type Chart, type Judgement,
+} from "@skeleton-crew/engine";
 import { AuthoringSession, fetchTrack, importChart, type Track } from "@skeleton-crew/editor";
 import type { Score, Song } from "@skeleton-crew/game";
 import { NIGHT_LANES as GAME } from "./game.ts";
-import { drawStage, type Grade } from "./render.ts";
+import { drawStage, type Beam, type Grade, type Hit } from "./render.ts";
+import { accuracyText, rollingScore, scoreDigits, songProgress } from "./visuals.ts";
 import bundled from "./song.chart.json" with { type: "json" };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
 const say = (text: string) => ($("status").textContent = text);
 const AHEAD = 1.6;
+const LANES = GAME.settings.lanes.map((l) => l.id);
+const BEST = GAME.settings.grades[0]!.points ?? 1000;
+const GRADES: Grade[] = ["perfect", "great", "good", "bad", "miss"];
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 const ctx = new AudioContext({ latencyHint: "interactive" });
 const runtime = new RhythmRuntime(ctx, { judgement: { keyLanes: GAME.keyLanes }, interruptions: new InterruptionWatcher({ document, ctx }), pauseOnInterrupt: true });
@@ -23,9 +30,60 @@ let track: Track | null = null;
 let song: Song | null = null;
 let timeline: CueTimeline | null = null;
 let score: Score | null = null;
+let starting = false;
 const pressed = new Set<string>();
 const cleared = new Set<string>();
-let flash: { grade: Grade; at: number } | null = null;
+const laneOf = new Map<string, string>();
+
+// Everything the stage draws from, stamped with visual song time.
+let beams: Record<string, Beam> = {};
+let hits: Hit[] = [];
+const hitIds = new Set<string>();
+let flash: { grade: Grade; at: number; errorMs: number } | null = null;
+let combo = 0;
+let comboAt = -Infinity;
+let comboBreak: { combo: number; at: number } | null = null;
+let roll = { from: 0, to: 0, at: -Infinity };
+let go: number | null = null;
+
+function resetRun(): void {
+  beams = Object.fromEntries(LANES.map((l) => [l, { downAt: null, upAt: null }]));
+  hits = [];
+  hitIds.clear();
+  cleared.clear();
+  flash = null;
+  combo = 0;
+  comboAt = -Infinity;
+  comboBreak = null;
+  roll = { from: 0, to: 0, at: -Infinity };
+}
+resetRun();
+
+// ---------- Screens ----------
+type Screen = "title" | "play" | "results";
+function show(screen: Screen): void {
+  $("title").hidden = screen !== "title";
+  $("hud").hidden = $("progress").hidden = screen !== "play";
+  $("result").hidden = screen !== "results";
+  button("stop").hidden = screen !== "play";
+  button("panel-toggle").hidden = screen === "play";
+  button("record").disabled = screen === "play";
+  if (screen === "play") setPanel(false);
+}
+
+function setPanel(open: boolean): void {
+  $("panel").hidden = !open;
+  button("panel-toggle").setAttribute("aria-expanded", String(open));
+}
+
+const clockText = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/** Tempo from the median beat gap, as players read it on a song card. */
+function bpmOf(grid: BeatGrid | null): string {
+  if (!grid || grid.times.length < 2) return "–";
+  const gaps = grid.times.slice(1).map((t, i) => t - grid.times[i]!).sort((a, b) => a - b);
+  return String(Math.round(60 / gaps[Math.floor(gaps.length / 2)]!));
+}
 
 // ---------- Chart ----------
 function useChart(chart: Chart, source: string): boolean {
@@ -33,28 +91,57 @@ function useChart(chart: Chart, source: string): boolean {
   if (!s.ok || !s.notes.length) return say(`Cannot play ${source}: ${s.errors.slice(0, 3).join("; ") || "it has no notes"}`), false;
   song = s;
   timeline = new CueTimeline(s.compiled.cues);
+  laneOf.clear();
+  for (const n of s.notes) if (n.lane) laneOf.set(n.id, n.lane);
   if (track) runtime.setBuffer(track.buffer);
   runtime.setChart(s.compiled);
-  $("chart-info").textContent = `${source} · ${s.notes.length} notes, ${s.notes.filter((n) => n.kind === "hold").length} holds`;
+  const holds = s.notes.filter((n) => n.kind === "hold").length;
+  $("chart-info").textContent = `${source}, ${s.notes.length} notes, ${holds} holds`;
+  $("bpm").textContent = bpmOf(s.compiled.grid);
+  $("note-count").textContent = String(s.notes.length);
+  $("hold-count").textContent = String(holds);
+  $("length").textContent = clockText(chart.recording.duration);
+  $("plate-meta").textContent = `${s.notes.length} notes · ${holds} holds · ${bpmOf(s.compiled.grid)} BPM`;
   button("play").disabled = false;
   return true;
 }
 
 // ---------- Play ----------
+/** Start early enough for 3 2 1 GO on the beats before the first note appears. */
+function leadIn(s: Song): { from: number; go: number } {
+  const first = s.notes[0]!.start;
+  const goAt = first - AHEAD;
+  const grid = s.compiled.grid;
+  const three = grid ? grid.timeAt(Math.round(grid.beatAt(goAt)) - 3) : goAt - 3;
+  return { from: Math.min(Math.max(0, first - 3), three - 0.6), go: goAt };
+}
+
 async function start(): Promise<void> {
-  if (!song || play.active || author.recording) return;
-  calibrator.cancelTapTest();
-  if (ctx.state !== "running") await ctx.resume();
-  score = GAME.newScore(song.notes.map(() => 0));
-  cleared.clear();
-  flash = null;
-  $("result").hidden = $("panel").hidden = true;
-  await play.start(song.targets, { from: Math.max(0, song.notes[0]!.start - 3), calibration: calibrator.calibration });
-  setPlaying(true);
+  if (!song || play.active || author.recording || starting) return;
+  starting = true;
+  try {
+    calibrator.cancelTapTest();
+    if (ctx.state !== "running") await ctx.resume();
+    score = GAME.newScore(song.notes.map(() => 0));
+    resetRun();
+    const lead = leadIn(song);
+    go = lead.go;
+    say("");
+    show("play");
+    renderHud(lead.from);
+    await play.start(song.targets, { from: lead.from, calibration: calibrator.calibration });
+  } finally {
+    starting = false;
+  }
 }
 
 function grade(j: Judgement): void {
   score = GAME.apply(score!, j, 0).score;
+}
+
+/** Share of the best possible points over the notes scored so far. */
+function liveShare(s: Score): number {
+  return s.scored.length ? s.points / (s.scored.length * BEST) : 1;
 }
 
 /** The song ended: every note counts. Stopped: only notes already judged count. */
@@ -63,25 +150,62 @@ function end(reason: "ended" | "stopped"): void {
   if (reason === "ended") for (const j of play.finish()) grade(j);
   else play.stop();
   const s = (score = GAME.finish(score));
-  const r = GAME.rank(s);
-  setPlaying(false);
-  $("rank").textContent = reason === "ended" ? r.letter : "—";
-  $("result-score").textContent = `${s.points.toLocaleString()} points · ${Math.round(r.share * 100)}% · max combo ${s.maxCombo}${r.fullCombo ? " · FULL COMBO" : ""}${reason === "stopped" ? " · stopped" : ""}`;
-  $("result-counts").textContent = ["perfect", "great", "good", "bad", "miss"].map((g) => `${g} ${s.counts[g] ?? 0}`).join(" · ");
-  $("result").hidden = false;
+  go = null;
+  showResults(s, reason);
 }
 
-function setPlaying(on: boolean): void {
-  button("play").hidden = on;
-  button("stop").hidden = !on;
-  button("record").disabled = on;
+function showResults(s: Score, reason: "ended" | "stopped"): void {
+  const r = GAME.rank(s);
+  const ended = reason === "ended";
+  const rank = $("rank");
+  rank.textContent = ended ? r.letter : "—";
+  rank.dataset.rank = ended ? r.letter : "stopped";
+  $("rank-label").textContent = ended ? "Rank" : "Stopped";
+  $("res-acc").textContent = accuracyText(liveShare(s));
+  $("res-combo").textContent = String(s.maxCombo);
+  const total = ended ? Math.max(1, s.notes) : Math.max(1, s.scored.length);
+  $("result-counts").replaceChildren(
+    ...GRADES.map((g) => {
+      const n = s.counts[g] ?? 0;
+      const li = document.createElement("li");
+      li.dataset.grade = g;
+      li.innerHTML = `<span class="chip"></span><span class="g-name">${g}</span><span class="g-count">${n}</span><span class="g-bar"><span></span></span>`;
+      li.querySelector<HTMLElement>(".g-bar span")!.style.setProperty("--share", String(n / total));
+      return li;
+    }),
+  );
+  $("badge-fc").hidden = !(ended && r.fullCombo);
+  $("badge-ap").hidden = !(ended && s.notes > 0 && (s.counts.perfect ?? 0) === s.notes);
+  show("results");
+  // Restart the stamp animation for this result.
+  $("result").classList.remove("in");
+  void $("result").offsetWidth;
+  $("result").classList.add("in");
+  countUp($("result-score"), s.points);
+  button("again").focus({ preventScroll: true });
+}
+
+/** Results-screen count-up (DOM, after play, so wall-clock time is fine here). */
+let countFrame = 0;
+function countUp(el: HTMLElement, to: number): void {
+  cancelAnimationFrame(countFrame);
+  if (reducedMotion.matches || to === 0) return void (el.textContent = scoreDigits(to));
+  const begin = performance.now() + 250;
+  const step = (now: number) => {
+    const p = Math.max(0, Math.min(1, (now - begin) / 1000));
+    el.textContent = scoreDigits(Math.floor(to * (1 - (1 - p) ** 3)));
+    if (p < 1) countFrame = requestAnimationFrame(step);
+  };
+  el.textContent = scoreDigits(0);
+  countFrame = requestAnimationFrame(step);
 }
 
 runtime.on("ended", () => (author.recording ? finishTake() : end("ended")));
-runtime.on("interrupted", (e) => e.paused && say("Paused: the tab was hidden or audio stopped. Press Stop and play again."));
+runtime.on("interrupted", (e) => e.paused && say("Paused: the tab was hidden or audio stopped. Press Esc and play again."));
 $("play").onclick = () => void start();
 $("again").onclick = () => void start();
 $("stop").onclick = () => (author.recording ? finishTake() : end("stopped"));
+$("res-setup").onclick = () => setPanel(true);
 
 // ---------- Authoring ----------
 function showDraft(prefix: string): void {
@@ -101,15 +225,17 @@ async function startTake(): Promise<void> {
   runtime.calibration = calibrator.calibration;
   await author.startTake(runtime, { clicks: "beats" });
   timeline = new CueTimeline(GAME.load(author.chart!).compiled.cues);
-  $("panel").hidden = $("result").hidden = true;
-  setPlaying(true);
+  resetRun();
+  score = null;
+  go = null;
+  show("play");
   $("author-status").textContent = "Recording: tap and hold the lane keys.";
 }
 
 function finishTake(): void {
   const ids = author.finishTake();
-  setPlaying(false);
-  $("panel").hidden = false;
+  show("title");
+  setPanel(true);
   showDraft(`Take added ${ids.length} notes.`);
 }
 
@@ -154,7 +280,7 @@ $("in-off").oninput = (e) => (calibrator.setOffsets({ inputOffsetMs: Number((e.t
 $("vis-off").oninput = (e) => (calibrator.setOffsets({ visualOffsetMs: Number((e.target as HTMLInputElement).value) }), showProfile());
 $("setup").onchange = (e) => (calibrator.useSetup((e.target as HTMLInputElement).value), showProfile());
 $("cal-save").onclick = () => (calibrator.save(), showProfile());
-$("panel-toggle").onclick = () => ($("panel").hidden = !$("panel").hidden);
+$("panel-toggle").onclick = () => setPanel($("panel").hidden);
 
 function showTapResult(): void {
   button("tap-stop").disabled = true;
@@ -179,8 +305,17 @@ $("tap-stop").onclick = () => (calibrator.finishTapTest() ?? calibrator.cancelTa
 // ---------- Input ----------
 // Each press and release is judged, recorded or tapped from the event's own timestamp.
 function onKey(e: KeyboardEvent, type: "down" | "up"): void {
-  if (e.code === "Escape" && type === "down" && (play.active || author.recording)) return author.recording ? finishTake() : end("stopped");
-  if ((e.target as HTMLElement).tagName === "INPUT") return;
+  if (e.code === "Escape" && type === "down") {
+    if (play.active || author.recording) return author.recording ? finishTake() : end("stopped");
+    if (!$("panel").hidden) return setPanel(false);
+  }
+  const target = e.target as HTMLElement;
+  if (target.tagName === "INPUT") return;
+  if ((e.code === "Enter" || e.code === "NumpadEnter") && type === "down" && !e.repeat) {
+    // A focused button handles Enter itself; anywhere else Enter plays from the title or retries from the results.
+    if (target.closest("button, a, #panel")) return;
+    if (!$("title").hidden || !$("result").hidden) return e.preventDefault(), void start();
+  }
   const lane = play.key(e, type);
   if (!lane) return;
   e.preventDefault();
@@ -188,32 +323,88 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   if (!e.repeat) author.key(lane, e.timeStamp, type);
   if (type === "down") pressed.add(lane);
   else pressed.delete(lane);
+  // Key beams light from the press's own time on the song clock, not from the frame that draws them.
+  if (runtime.running && !(type === "down" && e.repeat)) {
+    const at = visualSongTime(runtime.clock.heardAt(e.timeStamp), runtime.calibration);
+    const beam = beams[lane]!;
+    if (type === "down") beam.downAt = at;
+    else beam.upAt = at;
+  }
 }
 window.addEventListener("keydown", (e) => onKey(e, "down"));
 window.addEventListener("keyup", (e) => onKey(e, "up"));
+
+// ---------- HUD ----------
+const shown = new Map<string, string>();
+function put(id: string, text: string): void {
+  if (shown.get(id) === text) return;
+  shown.set(id, text);
+  $(id).textContent = text;
+}
+
+function renderHud(t: number): void {
+  const duration = track?.buffer.duration ?? song?.compiled.chart.recording.duration ?? 0;
+  const s = score;
+  put("score", scoreDigits(s ? rollingScore(roll.from, roll.to, roll.at, t) : 0));
+  put("acc", accuracyText(s ? liveShare(s) : 1));
+  put("live-rank", s && s.scored.length ? GAME.rank({ ...s, notes: s.scored.length }).letter : "");
+  put("clock", `${clockText(Math.max(0, t))} / ${clockText(duration)}`);
+  const p = songProgress(t, 0, duration).toFixed(4);
+  if (shown.get("progress") !== p) {
+    shown.set("progress", p);
+    $("progress-fill").style.transform = `scaleX(${p})`;
+  }
+}
 
 // ---------- Frame loop ----------
 function frame(): void {
   if (!runtime.running && !author.recording) runtime.calibration = calibrator.calibration;
   const { frame: f, updated, finals } = play.frame();
+  const t = f.visual;
   for (const j of updated) {
-    if (j.verdict !== "miss") cleared.add(j.targetId);
-    flash = { grade: GAME.grade(j).name as Grade, at: f.visual };
+    const g = GAME.grade(j).name as Grade;
+    if (j.verdict !== "miss") {
+      cleared.add(j.targetId);
+      if (!hitIds.has(j.targetId)) {
+        hitIds.add(j.targetId);
+        hits.push({ lane: laneOf.get(j.targetId) ?? "", at: t, grade: g, errorMs: j.errorMs });
+        if (hits.length > 48) hits.shift();
+      }
+    }
+    flash = { grade: g, at: t, errorMs: j.errorMs };
   }
   for (const j of finals) {
     grade(j);
-    if (j.verdict === "miss") flash = { grade: "miss", at: f.visual };
+    if (j.verdict === "miss") flash = { grade: "miss", at: t, errorMs: NaN };
   }
-  drawStage($<HTMLCanvasElement>("stage"), { t: f.visual, timeline, ahead: AHEAD, pressed, cleared, flash, combo: score?.combo ?? 0 });
+  if (score) {
+    if (score.points !== roll.to) roll = { from: rollingScore(roll.from, roll.to, roll.at, t), to: score.points, at: t };
+    if (score.combo > combo) comboAt = t;
+    else if (score.combo < combo && combo >= 2) comboBreak = { combo, at: t };
+    combo = score.combo;
+  }
+  const live = play.active || author.recording;
+  if (live) renderHud(t);
+  drawStage($<HTMLCanvasElement>("stage"), {
+    // Off the play screen the stage is the idle highway: no notes, no feedback left over from the run.
+    t, timeline: live ? timeline : null, ahead: AHEAD, pressed, cleared, beams, hits: live ? hits : [], flash: live ? flash : null,
+    combo: live ? combo : 0, comboAt, comboBreak: live ? comboBreak : null,
+    grid: song?.compiled.grid ?? null, go: play.active ? go : null, reduced: reducedMotion.matches,
+  });
   requestAnimationFrame(frame);
 }
 
 showProfile();
+show("title");
 fetchTrack(ctx, new URL("music/4.35.flac", document.baseURI), "4.35.flac")
   .then((t) => {
     track = t;
     useChart(bundled as Chart, "bundled chart");
-    say("Ready.");
+    say("");
+    button("play").focus({ preventScroll: true });
   })
   .catch((err) => say(`Could not load the song: ${(err as Error).message}`));
-requestAnimationFrame(frame);
+
+// Canvas text waits for the display faces, so no frame is drawn in a fallback font.
+const faces = ['800 40px "Saira Condensed"', '600 20px "Saira Condensed"', "500 16px Saira"].map((f) => document.fonts.load(f));
+Promise.race([Promise.all(faces), new Promise((r) => setTimeout(r, 3000))]).finally(() => requestAnimationFrame(frame));
