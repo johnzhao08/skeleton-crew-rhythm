@@ -312,13 +312,13 @@ export function bossPlace(moves: readonly BossMove[], t: number): BossPlace {
 }
 
 /**
- * A bouncy ease: 0 at 0, past 1 on the way (about 18%), back under it, and exactly 1 from x = 1 on.
- * A damped cosine, scaled by (1 - x) so it lands without a jump.
+ * A bouncy ease: 0 at 0, reaching 1 about a third of the way, swinging about 18% past it,
+ * and back to exactly 1 from x = 1 on. A damped cosine, scaled by (1 - x) so it lands without a jump.
  */
 export function spring(x: number): number {
   if (!(x > 0)) return 0;
   if (x >= 1) return 1;
-  return 1 - Math.cos(2.5 * Math.PI * x) * Math.exp(-3 * x) * (1 - x);
+  return 1 - Math.cos(1.6 * Math.PI * x) * Math.exp(-1.2 * x) * (1 - x);
 }
 
 /** How long a wave of edge blocks lasts after a landing, seconds. */
