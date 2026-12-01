@@ -65,7 +65,9 @@ export {
   type Target,
   type Verdict,
 } from "./input/judge.ts";
-export { judgeAtFrameTime, makeFrames, replayWithFrames, type Frame } from "./input/replay.ts";
+export { compareHitch, judgeAtFrameTime, makeFrames, replayWithFrames, type Frame } from "./input/replay.ts";
+export { PlaySession, type KeyLike, type PlayFrame, type PlayRuntime, type RunRecord } from "./runtime/play.ts";
+export { Calibrator, clickPlayer, type CalibratorOptions, type ClickPlayer, type TapResult } from "./calibration/calibrator.ts";
 
 // Calibration
 export {
