@@ -26,9 +26,14 @@
       <section class="card" id="track-card">
         <h2>1 · Recording and analysis</h2>
         <div class="row">
-          <button id="load-demo">Load demo track</button>
+          <button id="load-demo" class="primary">Load demo track</button>
           <label class="file">Load audio file… <input id="file" type="file" accept="audio/*" /></label>
           <span id="track-info" class="muted">No recording loaded.</span>
+          <div class="row tempo-btns" title="Re-run the analysis with a tempo hint of twice or half the global tempo">
+            <button id="tempo-double" disabled>×2</button>
+            <button id="tempo-half" disabled>÷2</button>
+            <button id="tempo-reset" disabled>Reset tempo</button>
+          </div>
         </div>
         <div id="format-advice" class="row advice" hidden>
           <span id="format-advice-text"></span>
@@ -36,11 +41,6 @@
         </div>
         <div class="row tempo-row">
           <div id="analysis-info" class="stats"></div>
-          <div class="row" title="Re-run the analysis with a tempo hint of twice or half the global tempo">
-            <button id="tempo-double" disabled>×2</button>
-            <button id="tempo-half" disabled>÷2</button>
-            <button id="tempo-reset" disabled>Reset tempo</button>
-          </div>
         </div>
       </section>
 
@@ -49,7 +49,7 @@
           <h2>2 · Waveform, markers and transport</h2>
           <div class="row">
             <button id="play" disabled>Play (P)</button>
-            <button id="rewind" disabled>⏮ 0:00</button>
+            <button id="rewind" disabled aria-label="Back to 0:00"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h2v10H3zM13 3v10L6 8z" /></svg> 0:00</button>
             <span id="time" class="mono">0.000 s</span>
             <span id="bpm" class="mono muted"></span>
           </div>
