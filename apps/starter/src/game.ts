@@ -5,6 +5,7 @@ import { defineGame } from "@skeleton-crew/game";
  *
  * To change how strict grading is, edit `withinMs` below. A press takes the first grade
  * whose window its timing error fits, so keep the grades ordered from tightest to widest.
+ * The last grade is the fallback for any accepted hit outside the earlier windows.
  * The engine never counts a press more than 150 ms off as a hit, so a window past 150
  * changes nothing. Save the file and the dev server reloads with the new windows.
  */
