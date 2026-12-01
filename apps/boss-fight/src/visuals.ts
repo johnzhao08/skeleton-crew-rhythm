@@ -355,12 +355,22 @@ export function edgeWave(age: number, n: number, origin: number): number[] {
   return out;
 }
 
-/** The edge waves alive at song time t: one per landing in the last WAVE_LIFE seconds, on the side landed on. */
-export function wavesAt(moves: readonly BossMove[], t: number): { side: Direction; age: number }[] {
+/**
+ * The edge waves alive at song time t: one for each attack the boss throws, starting as that
+ * attack leaves it (see launchAt), on its side. Two attacks from one side send two waves.
+ * An attack from a side the boss is not on comes in from the screen edge and sends none.
+ */
+export function wavesAt(timeline: CueTimeline, moves: readonly BossMove[], t: number): { side: Direction; age: number }[] {
   const out: { side: Direction; age: number }[] = [];
-  for (const m of moves) {
-    const age = t - (m.at + m.dur);
-    if (age >= 0 && age < WAVE_LIFE) out.push({ side: m.to, age });
+  for (const slam of timeline.cues) {
+    if (slam.kind !== "slam") continue;
+    const side = slamDirection(slam);
+    // A wave starts before its slam, so it is over by WAVE_LIFE after it; skip slams far from t.
+    if (!side || slam.start + WAVE_LIFE < t || slam.start > t + 10) continue;
+    if (throwerAt(moves, slam.start).side !== side) continue;
+    const warn = timeline.cues.find((c) => c.kind === "warning" && Math.abs(c.end - slam.start) < 1e-9);
+    const age = t - launchAt(moves, { direction: side, at: slam.start, from: warn ? warn.start : slam.start });
+    if (age >= 0 && age < WAVE_LIFE) out.push({ side, age });
   }
   return out;
 }
@@ -370,7 +380,21 @@ export function wavesAt(moves: readonly BossMove[], t: number): { side: Directio
  * attack's side if it gets there later. Always before the slam, since every hop lands before it.
  */
 export function launchAt(moves: readonly BossMove[], attack: Pick<Attack, "direction" | "at" | "from">): number {
-  const place = bossPlace(moves, attack.at);
-  if (!attack.direction || place.to !== attack.direction || place.landedAt === null) return attack.from;
-  return Math.max(attack.from, place.landedAt);
+  const thrower = throwerAt(moves, attack.at);
+  if (!attack.direction || thrower.side !== attack.direction || thrower.landedAt === null) return attack.from;
+  return Math.max(attack.from, thrower.landedAt);
+}
+
+/**
+ * The side the boss throws a slam at song time `at` from, and when it landed there (null if it
+ * has stood there since the start). A hop that leaves at the very instant of the slam does not
+ * count: the boss strikes first, then goes.
+ */
+export function throwerAt(moves: readonly BossMove[], at: number): { side: Direction; landedAt: number | null } {
+  let last: BossMove | null = null;
+  for (const m of moves) {
+    if (m.at >= at) break;
+    last = m;
+  }
+  return last ? { side: last.to, landedAt: last.at + last.dur } : { side: "up", landedAt: null };
 }

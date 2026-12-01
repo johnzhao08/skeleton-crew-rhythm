@@ -1,7 +1,7 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { Score } from "@skeleton-crew/game";
 import type { Direction } from "./game.ts";
-import { attacksAt, beatPulse, bossMoves, bossPlace, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, launchAt, punch, shards, songProgress, spring, wavesAt, type Attack, type BossMove, type Hit } from "./visuals.ts";
+import { attacksAt, beatPulse, bossMoves, bossPlace, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, launchAt, throwerAt, punch, shards, songProgress, spring, wavesAt, type Attack, type BossMove, type Hit } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -193,7 +193,7 @@ function stationDepth(G: Geometry, dir: Direction): number {
 function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly BossMove[], t: number, a: Attack, verdict: Verdict | undefined): void {
   const dir = a.direction ?? "up";
   const r = laneRect(G, dir);
-  const fromBoss = a.direction !== null && bossPlace(moves, a.at).to === dir;
+  const fromBoss = a.direction !== null && throwerAt(moves, a.at).side === dir;
   const origin = fromBoss ? stationDepth(G, dir) : 0;
   if (a.state === "windup") {
     g.fillStyle = alpha(PURPLE, 0.06 + 0.08 * a.progress);
@@ -430,7 +430,7 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     g.translate(dx * kick, dy * kick);
   }
 
-  if (!v.reducedMotion && !outro) for (const wave of wavesAt(moves, v.t)) drawWave(g, G, wave.side, wave.age);
+  if (!v.reducedMotion && !outro) for (const wave of v.timeline ? wavesAt(v.timeline, moves, v.t) : []) drawWave(g, G, wave.side, wave.age);
   for (const a of attacks) drawAttack(g, G, moves, v.t, a, v.verdicts.get(a.id));
   if (outro?.kind === "won") drawBossDeath(g, G, outro.progress, v.reducedMotion);
   else {
