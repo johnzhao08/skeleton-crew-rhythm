@@ -45,6 +45,13 @@ const runtime = new RhythmRuntime(ctx, {
 const store = new CalibrationStore();
 let profile: CalibrationProfile = store.load(store.activeSetup);
 
+interface Track {
+  recording: RecordingRef;
+  buffer: AudioBuffer;
+}
+/** The fight's song, and the engine's demo track for charts the cue editor made on it. */
+let song: Track | null = null;
+let demo: Track | null = null;
 let recording: RecordingRef | null = null;
 let encounter: Encounter | null = null;
 let timeline: CueTimeline | null = null;
@@ -63,15 +70,34 @@ let pressDir: Direction | null = null;
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; cal: Calibration } | null = null;
 
 // ---------- Track and chart ----------
+const SONG_URL = new URL("music/the-9th-circle.flac", document.baseURI).href;
+
 async function loadTrack(): Promise<void> {
-  $("status").textContent = "Preparing the track…";
-  const demo = generateDemoTrack({ sampleRate: 44100 });
-  const wav = encodeWav(demo.samples, demo.sampleRate);
-  const buffer = await decodeAudio(ctx, wav.buffer as ArrayBuffer);
-  recording = await describeRecording("demo-percussion.wav", wav, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length });
-  runtime.setBuffer(buffer);
-  useChart(bundled as Chart, "bundled encounter");
+  $("status").textContent = "Loading the song…";
+  const res = await fetch(SONG_URL);
+  if (!res.ok) throw new Error(`${SONG_URL} returned ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const buffer = await decodeAudio(ctx, bytes.slice().buffer);
+  song = { buffer, recording: await describeRecording("the-9th-circle.flac", bytes, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length }) };
+  await useChart(bundled as Chart, "bundled encounter");
   showStatus();
+}
+
+/** The engine's demo track, made on first use, so charts exported from the cue editor's demo still play. */
+async function demoTrack(): Promise<Track> {
+  if (demo) return demo;
+  const d = generateDemoTrack({ sampleRate: 44100 });
+  const wav = encodeWav(d.samples, d.sampleRate);
+  const buffer = await decodeAudio(ctx, wav.buffer as ArrayBuffer);
+  demo = { buffer, recording: await describeRecording("demo-percussion.wav", wav, buffer.duration, undefined, { sampleRate: buffer.sampleRate, frames: buffer.length }) };
+  return demo;
+}
+
+/** Play the track a chart was authored against: the demo track when it matches, else the song. */
+async function trackFor(chart: Chart): Promise<Track | null> {
+  const d = await demoTrack();
+  if (matchRecording(chart.recording, d.recording).ok) return d;
+  return song;
 }
 
 function notice(text: string | null): void {
@@ -79,11 +105,16 @@ function notice(text: string | null): void {
   $("notice").textContent = text ?? "";
 }
 
-function useChart(chart: Chart, source: string): void {
+async function useChart(chart: Chart, source: string): Promise<void> {
+  const track = await trackFor(chart);
   const enc = loadEncounter(chart);
   if (!enc.ok || !enc.slams.length) {
     notice(`Cannot fight this chart (${source}): ${enc.errors.slice(0, 3).join("; ") || "it has no judged slams"}`);
     return;
+  }
+  if (track) {
+    recording = track.recording;
+    runtime.setBuffer(track.buffer);
   }
   const match = recording ? matchRecording(chart.recording, recording) : { ok: true as const };
   notice(match.ok ? null : `${match.reason}. The slams may not line up with the music.`);
@@ -107,12 +138,12 @@ $<HTMLInputElement>("chart-file").onchange = async (e) => {
   if (!f || fight) return;
   try {
     const { chart } = normalizeChart(JSON.parse(await f.text()));
-    useChart(parseChart(JSON.stringify(chart)), f.name);
+    await useChart(parseChart(JSON.stringify(chart)), f.name);
   } catch (err) {
     notice(`Could not read ${f.name}: ${(err as Error).message}`);
   }
 };
-$("chart-default").onclick = () => !fight && useChart(bundled as Chart, "bundled encounter");
+$("chart-default").onclick = () => void (!fight && useChart(bundled as Chart, "bundled encounter"));
 
 // ---------- Fight ----------
 async function startFight(): Promise<void> {
