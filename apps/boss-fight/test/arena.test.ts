@@ -1,7 +1,7 @@
 import { compileChart, createChart, CueTimeline, type Marker } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
 import { buildEncounter, FIGHT_KINDS, loadEncounter } from "../src/encounter.ts";
-import { attacksAt, beatPulse } from "../src/visuals.ts";
+import { attacksAt, beatPulse, OUTRO_MS, outroProgress, shards } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
 const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
@@ -51,5 +51,23 @@ describe("beatPulse", () => {
 
   it("is 0 with no beat map", () => {
     expect(beatPulse(null, 11)).toBe(0);
+  });
+});
+
+describe("outroProgress", () => {
+  it("runs from 0 to 1 over the outro and holds at 1 after it", () => {
+    expect(outroProgress(1000, 1000)).toBe(0);
+    expect(outroProgress(1000, 1000 + OUTRO_MS / 2)).toBeCloseTo(0.5, 6);
+    expect(outroProgress(1000, 1000 + OUTRO_MS * 3)).toBe(1);
+    expect(outroProgress(1000, 900)).toBe(0);
+  });
+});
+
+describe("shards", () => {
+  it("breaks a block into the same pieces every time, flying outward from its centre", () => {
+    const a = shards(5);
+    expect(a).toEqual(shards(5));
+    expect(a.length).toBe(16);
+    for (const p of a) expect(Math.hypot(p.vx, p.vy)).toBeGreaterThan(0);
   });
 });

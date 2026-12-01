@@ -11,7 +11,8 @@ export interface CombatState {
   playerMax: number;
   /** On-time parries in a row. */
   streak: number;
-  outcome: "fighting" | "won" | "lost" | "survived";
+  /** The boss is beaten only when the song ends with the player standing; the player loses the moment their health is gone. */
+  outcome: "fighting" | "won" | "lost";
 }
 
 export interface CombatEvent {
@@ -22,11 +23,10 @@ export interface CombatEvent {
 }
 
 export const PLAYER_HP = 100;
-/** Share of the total slam damage the boss can take, so a mostly clean fight wins. */
-const BOSS_SHARE = 0.7;
 
 export function newCombat(slamDamages: readonly number[]): CombatState {
-  const bossMax = Math.round(slamDamages.reduce((a, b) => a + b, 0) * BOSS_SHARE);
+  // The boss's bar holds every slam's damage, so it can only empty on the song's last slam.
+  const bossMax = Math.round(slamDamages.reduce((a, b) => a + b, 0));
   return { bossHp: bossMax, bossMax, playerHp: PLAYER_HP, playerMax: PLAYER_HP, streak: 0, outcome: "fighting" };
 }
 
@@ -38,14 +38,14 @@ export function applyJudgement(state: CombatState, j: Judgement, damage: number)
   const playerDamage = kind === "hit" ? damage : 0;
   const bossHp = Math.max(0, state.bossHp - bossDamage);
   const playerHp = Math.max(0, state.playerHp - playerDamage);
-  const outcome = playerHp === 0 ? "lost" : bossHp === 0 ? "won" : "fighting";
+  const outcome = playerHp === 0 ? "lost" : "fighting";
   const streak = kind === "parry" ? state.streak + 1 : 0;
   return { state: { ...state, bossHp, playerHp, streak, outcome }, event: { kind, bossDamage, playerDamage } };
 }
 
-/** Close the fight when the song ends. */
+/** Close the fight when the song ends: a player still standing beats the boss. */
 export function finishCombat(state: CombatState): CombatState {
-  return state.outcome === "fighting" ? { ...state, outcome: "survived" } : state;
+  return state.outcome === "fighting" ? { ...state, outcome: "won" } : state;
 }
 
 /** "ON TIME +3 ms", "EARLY −62 ms", "LATE +80 ms" or "MISS". */

@@ -32,6 +32,7 @@ import { applyJudgement, feedbackText, finishCombat, newCombat, type CombatEvent
 import bundled from "./encounter.chart.json" with { type: "json" };
 import { DIRECTION_KEYS, loadEncounter, slamDamage, slamDirection, type Direction, type Encounter } from "./encounter.ts";
 import { drawArena } from "./render.ts";
+import { OUTRO_MS, outroProgress } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -70,6 +71,9 @@ let pressAt = -Infinity;
 let pressDir: Direction | null = null;
 /** Latest verdict per slam in the running fight, for the arena to draw parries and hits. */
 const verdicts = new Map<string, Verdict>();
+/** The end-of-fight animation in progress, if any. It runs after the song stops, on the wall clock. */
+let outro: { kind: "won" | "lost"; startMs: number } | null = null;
+let outroTimer: ReturnType<typeof setTimeout> | null = null;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let lastRun: { targets: Target[]; inputs: RawInput[]; startMs: number; endMs: number; cal: Calibration } | null = null;
 
@@ -162,6 +166,9 @@ async function startFight(): Promise<void> {
   combat = fight.combat;
   feedback = null;
   verdicts.clear();
+  outro = null;
+  if (outroTimer) clearTimeout(outroTimer);
+  outroTimer = null;
   $("results").querySelector("tbody")!.replaceChildren();
   $("results-empty").hidden = false;
   $("outcome").textContent = "";
@@ -174,7 +181,10 @@ async function startFight(): Promise<void> {
   showStatus();
 }
 
-/** End the fight. When the song ends, slams still open count; when the player stops, they do not. */
+/**
+ * End the fight. When the song ends, slams still open count and a player still standing
+ * beats the boss; when the player stops, nothing is decided. A loss ends it at once.
+ */
 function endFight(reason: "ended" | "stopped"): void {
   if (!fight || !encounter) return;
   const run = fight;
@@ -182,15 +192,21 @@ function endFight(reason: "ended" | "stopped"): void {
   const closing = runtime.endRun();
   if (reason === "ended") for (const j of closing) applyFinal(run, j);
   runtime.pause();
-  run.combat = finishCombat(run.combat);
+  if (reason === "ended") run.combat = finishCombat(run.combat);
   combat = run.combat;
   lastRun = { targets: encounter.targets, inputs: [...run.session.inputs()], startMs: run.startMs, endMs: performance.now(), cal: { ...run.session.calibration } };
   const o = run.combat.outcome;
-  $("outcome").textContent = reason === "stopped" && o === "survived" ? "Fight stopped." : o === "won" ? "The Drum Lich falls." : o === "lost" ? "You were crushed." : "You survived the song.";
+  $("outcome").textContent = o === "won" ? "The Drum Lich falls." : o === "lost" ? "You shattered." : "Fight stopped.";
   $("outcome").className = `outcome ${o}`;
   renderTally(run);
   renderResults(run);
-  $("end-card").hidden = false;
+  // Play the boss's death or the player shattering, then show the end card.
+  if (o === "won" || o === "lost") {
+    outro = { kind: o, startMs: performance.now() };
+    outroTimer = setTimeout(() => ($("end-card").hidden = false), OUTRO_MS + 150);
+  } else {
+    $("end-card").hidden = false;
+  }
   button("start").disabled = false;
   button("stop").hidden = true;
   button("replay").disabled = !lastRun.inputs.length;
@@ -407,7 +423,7 @@ function frame(): void {
     for (const j of [...f.judgement.added, ...f.judgement.revised]) verdicts.set(j.targetId, j.verdict);
     for (const j of f.judgement.final) applyFinal(fight, j);
     if (f.judgement.final.length) renderResults(fight);
-    if (fight.combat.outcome !== "fighting") endFight("ended");
+    if (fight.combat.outcome === "lost") endFight("ended");
   }
   drawArena($<HTMLCanvasElement>("arena"), {
     t: f.visual,
@@ -419,6 +435,7 @@ function frame(): void {
     pressAt,
     pressDir,
     reducedMotion: reducedMotion.matches,
+    outro: outro ? { kind: outro.kind, progress: outroProgress(outro.startMs, performance.now()) } : null,
   });
   requestAnimationFrame(frame);
 }

@@ -63,3 +63,46 @@ export function beatPulse(grid: Pick<BeatGrid, "beatAt"> | null, t: number): num
   const phase = grid.beatAt(t) - Math.floor(grid.beatAt(t) + 1e-9);
   return Math.exp(-Math.max(0, phase) * 8);
 }
+
+/**
+ * Length of the end-of-fight animation (the boss's death or the player shattering), ms.
+ * It plays after the song has stopped, so it runs on the wall clock; nothing is judged during it.
+ */
+export const OUTRO_MS = 1400;
+
+/** 0 to 1 through the outro that started at `startMs`, clamped. */
+export function outroProgress(startMs: number, nowMs: number): number {
+  return Math.max(0, Math.min(1, (nowMs - startMs) / OUTRO_MS));
+}
+
+export interface Shard {
+  /** Offset of the piece's centre from the block's centre, in block widths (-0.5 to 0.5). */
+  x: number;
+  y: number;
+  /** Outward velocity in block widths per unit of outro progress, and spin in turns. */
+  vx: number;
+  vy: number;
+  spin: number;
+}
+
+/** A block cut into a 4 by 4 grid of pieces, each thrown outward with a fixed jitter, the same on every call. */
+export function shards(seed: number): Shard[] {
+  let a = seed >>> 0;
+  const rand = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out: Shard[] = [];
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      const x = (c + 0.5) / 4 - 0.5;
+      const y = (r + 0.5) / 4 - 0.5;
+      const angle = Math.atan2(y, x) + (rand() - 0.5) * 0.9;
+      const speed = 2.5 + rand() * 3.5;
+      out.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, spin: (rand() - 0.5) * 3 });
+    }
+  }
+  return out;
+}
