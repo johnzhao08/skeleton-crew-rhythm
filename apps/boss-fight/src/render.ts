@@ -1,7 +1,7 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { Score } from "@skeleton-crew/game";
 import type { Direction } from "./game.ts";
-import { attacksAt, beatPulse, countdownAt, countdownTimes, damageChips, damageCounter, FIGHT_HOLD, healthGhost, punch, shards, songProgress, type Attack, type Hit } from "./visuals.ts";
+import { attacksAt, beatPulse, bossMoves, bossPlace, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, punch, shards, songProgress, spring, wavesAt, type Attack, type BossMove, type Hit } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -71,7 +71,87 @@ interface Geometry {
   bx: number;
   by: number;
   br: number;
+  /** The boss's resting height at the top, where it waits before the fight; the countdown sits under it. */
+  topY: number;
 }
+
+/** Where the boss rests on each side: at the far end of that side's lane, clear of the screen edge. */
+function station(G: Pick<Geometry, "w" | "h" | "px" | "py" | "br">, dir: Direction): [number, number] {
+  const side = Math.max(G.br * 1.5, G.w * 0.13);
+  switch (dir) {
+    case "up":
+      return [G.px, G.h * 0.22];
+    case "down":
+      return [G.px, G.h * 0.84];
+    case "left":
+      return [side, G.py];
+    case "right":
+      return [G.w - side, G.py];
+  }
+}
+
+/** Angle and distance of a station from the player, so a hop swings around the player instead of through it. */
+function polar(G: Pick<Geometry, "w" | "h" | "px" | "py" | "br">, dir: Direction): [number, number] {
+  const [x, y] = station(G, dir);
+  return [Math.atan2(y - G.py, x - G.px), Math.hypot(x - G.px, y - G.py)];
+}
+
+/** Moves are a function of the cues alone, so work them out once per timeline. */
+const MOVES = new WeakMap<CueTimeline, BossMove[]>();
+function movesFor(timeline: CueTimeline | null): BossMove[] {
+  if (!timeline) return [];
+  let m = MOVES.get(timeline);
+  if (!m) MOVES.set(timeline, (m = bossMoves(timeline)));
+  return m;
+}
+
+interface BossBody {
+  x: number;
+  y: number;
+  /** Stretch along `angle` (above 1) or squash (below 1); the other axis keeps the area. */
+  stretch: number;
+  angle: number;
+  /** Seconds since the last landing, or null before the first hop. */
+  landed: number | null;
+  /** The side the boss stands on, or is hopping to. */
+  side: Direction;
+}
+
+/**
+ * The boss's body at song time t. A hop springs around the player, overshooting and settling;
+ * it stretches along its path on the way and squashes flat against the edge on landing.
+ */
+function bossBody(G: Pick<Geometry, "w" | "h" | "px" | "py" | "br">, moves: readonly BossMove[], t: number, reducedMotion: boolean): BossBody {
+  const place = bossPlace(moves, t);
+  const [a0, r0] = polar(G, place.from);
+  const [a1, r1] = polar(G, place.to);
+  let d = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+  if (Math.abs(Math.abs(d) - Math.PI) < 1e-6) {
+    // Straight across: left and right swing over the top, up and down swing round the right.
+    const mid = Math.abs(Math.cos(a0)) > 0.5 ? -Math.PI / 2 : 0;
+    const ahead = (sign: number) => Math.abs(Math.atan2(Math.sin(a0 + (sign * Math.PI) / 2 - mid), Math.cos(a0 + (sign * Math.PI) / 2 - mid)));
+    d = ahead(1) <= ahead(-1) ? Math.PI : -Math.PI;
+  }
+  const e = reducedMotion ? 1 - (1 - place.k) ** 3 : spring(place.k);
+  // The swing past the station is the same size on every hop, so a hop across the arena does not fling the boss off screen.
+  const a = a0 + d * Math.min(1, e) + Math.sign(d) * Math.max(0, e - 1) * (Math.PI / 2);
+  const r = r0 + (r1 - r0) * Math.min(1, e);
+  const x = Math.max(G.br * 0.9, Math.min(G.w - G.br * 0.9, G.px + Math.cos(a) * r));
+  const y = Math.max(G.br * 0.9, Math.min(G.h - G.br * 0.9, G.py + Math.sin(a) * r));
+  const landed = place.landedAt === null || place.k < 1 ? null : t - place.landedAt;
+  let stretch = 1;
+  let angle = a + Math.PI / 2;
+  if (!reducedMotion && place.k < 1) stretch = 1 + 0.3 * Math.sin(Math.PI * place.k);
+  else if (!reducedMotion && landed !== null && landed < 0.5) {
+    // Squash against the edge, then wobble back to round.
+    stretch = 1 - 0.28 * Math.exp(-landed * 9) * Math.cos(landed * 34);
+    angle = a;
+  }
+  return { x, y, stretch, angle, landed, side: place.to };
+}
+
+/** The step from the player toward a side, for the eye and the landing kick. */
+const toward = (dir: Direction) => STEP[dir];
 
 /** The lane rectangle an attack from `dir` travels along, from the screen edge to the player's edge. */
 function laneRect(G: Geometry, dir: Direction): { x: number; y: number; w: number; h: number; len: number } {
@@ -210,7 +290,7 @@ function drawPlayerShatter(g: CanvasRenderingContext2D, G: Geometry, p: number):
   }
 }
 
-function drawBoss(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, attacks: Attack[], pulse: number): void {
+function drawBoss(g: CanvasRenderingContext2D, G: Geometry & { lookX: number; lookY: number }, v: ArenaView, attacks: Attack[], pulse: number): void {
   const windup = attacks.filter((a) => a.state === "windup").reduce((m, a) => Math.max(m, a.progress), 0);
   const hurt = attacks.some((a) => a.state === "strike" && a.progress > 0.7 && (v.verdicts.get(a.id) ?? "miss") !== "miss");
   const { bx, by, br } = G;
@@ -257,8 +337,9 @@ function drawBoss(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, attack
   }
   g.closePath();
   g.fill();
-  const next = attacks.find((a) => a.state === "windup");
-  const [lx, ly] = next?.direction ? STEP[next.direction] : [0, 1];
+  // The eye watches the player: (lookX, lookY) is the unit step from the boss toward them.
+  const lx = G.lookX;
+  const ly = G.lookY;
   g.fillStyle = BONE;
   g.beginPath();
   g.arc(bx, by, br * 0.24, 0, Math.PI * 2);
@@ -269,11 +350,42 @@ function drawBoss(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, attack
   g.fill();
 }
 
+/**
+ * A wave of small blocks along one screen edge, springing in from the edge one after another,
+ * starting beside the boss and running outward. Drawn under the lanes: it never hurts.
+ */
+function drawWave(g: CanvasRenderingContext2D, G: Geometry, side: Direction, age: number): void {
+  const vertical = side === "left" || side === "right";
+  const len = vertical ? G.h : G.w;
+  const cell = 30 * G.s;
+  const n = Math.max(8, Math.floor(len / cell));
+  const pitch = len / n;
+  const thick = pitch * 0.62;
+  const origin = vertical ? G.py / G.h : G.px / G.w;
+  const out = edgeWave(age, n, origin);
+  for (let i = 0; i < n; i++) {
+    const k = out[i]!;
+    if (k <= 0) continue;
+    const u = (i + 0.5) / n;
+    // Blocks next to the boss reach furthest.
+    const depth = 64 * G.s * (0.45 + 0.55 * Math.max(0, 1 - Math.abs(u - origin) * 2.2)) * k;
+    const along = i * pitch + (pitch - thick) / 2;
+    g.fillStyle = alpha(k > 1 ? PURPLE_HI : PURPLE, 0.35 + 0.35 * Math.min(1, k));
+    if (side === "left") g.fillRect(0, along, depth, thick);
+    else if (side === "right") g.fillRect(G.w - depth, along, depth, thick);
+    else if (side === "up") g.fillRect(along, 0, thick, depth);
+    else g.fillRect(along, G.h - depth, thick, depth);
+  }
+}
+
 /** Draw the arena. Every shape is a function of song time, the cues, and the verdicts so far. */
 export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const { g, w, h } = fit(canvas);
   const s = Math.min(w, h) / 820;
-  const G: Geometry = { w, h, s, px: w / 2, py: h * 0.6, half: 19 * s, lane: 62 * s, bx: w / 2, by: h * 0.24, br: Math.min(w, h) * 0.1 };
+  const base = { w, h, px: w / 2, py: h * 0.6, br: Math.min(w, h) * 0.1 };
+  const moves = movesFor(v.timeline);
+  const body = bossBody(base, moves, v.t, v.reducedMotion);
+  const G: Geometry = { ...base, s, half: 19 * s, lane: 62 * s, bx: body.x, by: body.y, topY: station(base, "up")[1] };
   const pulse = beatPulse(v.grid, v.t) * (v.reducedMotion ? 0.4 : 1);
   const outro = v.outro ?? null;
   const attacks = v.timeline && !outro ? attacksAt(v.timeline, v.t) : [];
@@ -294,10 +406,27 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     const amp = (1 - outro.progress / 0.35) * 16 * s;
     g.translate(Math.sin(outro.progress * 220) * amp, Math.cos(outro.progress * 180) * amp);
   }
+  // Each landing kicks the arena toward that side, and it springs back.
+  if (!v.reducedMotion && !outro && body.landed !== null && body.landed < 0.4) {
+    const [dx, dy] = toward(body.side);
+    const kick = 7 * s * Math.exp(-body.landed * 10) * Math.cos(body.landed * 30);
+    g.translate(dx * kick, dy * kick);
+  }
 
+  if (!v.reducedMotion && !outro) for (const wave of wavesAt(moves, v.t)) drawWave(g, G, wave.side, wave.age);
   for (const a of attacks) drawAttack(g, G, a, v.verdicts.get(a.id));
   if (outro?.kind === "won") drawBossDeath(g, G, outro.progress, v.reducedMotion);
-  else drawBoss(g, G, v, attacks, pulse);
+  else {
+    // Draw the boss at the origin inside its squash and stretch, which keeps its area.
+    g.save();
+    g.translate(G.bx, G.by);
+    g.rotate(body.angle);
+    g.scale(body.stretch, 1 / body.stretch);
+    g.rotate(-body.angle);
+    const look = Math.hypot(G.px - G.bx, G.py - G.by) || 1;
+    drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, v, attacks, pulse);
+    g.restore();
+  }
 
   if (outro?.kind === "lost") {
     drawPlayerShatter(g, G, outro.progress);
@@ -425,24 +554,29 @@ function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, fade
   const { s, bx, by, br } = G;
   const c = damageCounter(v.hits, v.t);
   const scale = v.reducedMotion ? Math.min(c.scale, 1.1) : c.scale;
-  // Right of the orbiting satellites.
-  const x = bx + br * 1.95 + 24 * s;
+  // Fixed in the top right, so the total stays readable while the boss hops about.
   let size = 72 * s;
-  // On a narrow screen, shrink the total so it fits (with room for most of its punch).
   g.font = `800 ${size}px ${DISPLAY}`;
-  const room = (G.w - x - 12 * s) / 1.2;
-  const need = g.measureText("0").width * Math.max(3, String(Math.round(c.value)).length);
-  if (need > room) size *= room / need;
+  const digits = Math.max(3, String(Math.round(c.value)).length);
+  // On a narrow screen, shrink the total so it fits beside the nameplate (with room for its punch).
+  const room = (G.w / 2 - 130 * s) / 1.2;
+  if (g.measureText("0").width * digits > room) size *= room / (g.measureText("0").width * digits);
+  g.font = `800 ${size}px ${DISPLAY}`;
+  const wide = g.measureText("0").width * digits;
+  const x = G.w - 28 * s - wide;
+  const cy = 34 * s + size * 0.36 * 1.45 + 14 * s;
   g.globalAlpha = c.alpha * fade;
   g.fillStyle = MUTE;
   g.font = `700 ${small(11, s)}px ${DISPLAY}`;
   g.letterSpacing = `${(small(11, s) * 0.08).toFixed(2)}px`;
   // Above the number's cap height even at the top of its punch.
-  g.fillText("DMG", x + 2 * s, by - size * 0.36 * 1.45 - 8 * s);
+  g.fillText("DMG", x + 2 * s, cy - size * 0.36 * 1.45 - 8 * s);
   g.letterSpacing = "0px";
   g.save();
-  g.translate(x, by);
+  // Punch about the right edge, so it grows into the arena and not off screen.
+  g.translate(x + wide, cy);
   g.scale(scale, scale);
+  g.translate(-wide, 0);
   g.fillStyle = mix(BONE, ORANGE, c.flash);
   g.font = `800 ${size}px ${DISPLAY}`;
   // Cap height is about 0.72 em: this baseline centres the digits on the boss.
@@ -456,8 +590,9 @@ function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, fade
   g.fillStyle = ORANGE;
   chips.forEach((chip, i) => {
     const side = (first + i) % 2 ? 1 : 0;
-    // Just outside the boss's lower-right spikes, clear of its body.
-    const cx = bx + br * 1.12 + side * 50 * s;
+    // Just outside the boss's lower spikes on the side facing the middle, clear of its body.
+    const flip = bx > G.w / 2 ? -1 : 1;
+    const cx = bx + flip * (br * 1.12 + side * 50 * s) - (flip < 0 ? 48 * s : 0);
     const cy = by + br * 1.25 - chip.rise * 60 * s + side * 14 * s;
     const k = v.reducedMotion ? Math.min(chip.scale, 1.1) : chip.scale;
     g.save();
@@ -552,7 +687,7 @@ function drawCountdown(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): 
   const k = punch(c.age, v.reducedMotion ? 1.1 : 1.6, 0.18);
   g.save();
   g.globalAlpha = q > 0.7 ? Math.max(0, 1 - (q - 0.7) / 0.3) : 1;
-  g.translate(G.w / 2, (G.by + G.br + G.py - G.half) / 2);
+  g.translate(G.w / 2, (G.topY + G.br + G.py - G.half) / 2);
   g.scale(k, k);
   g.textAlign = "center";
   g.textBaseline = "middle";
