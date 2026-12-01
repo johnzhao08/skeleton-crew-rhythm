@@ -10,13 +10,13 @@ web
 
 ## Users
 
-- **Players** of the boss fight: rhythm-game players on a desktop keyboard who want a hit that feels on time to score on time on their own setup.
-- **Creators** using the cue editor: people syncing animations, captions, stage lighting or a boss encounter to a specific recording.
-- **Developers and judges** using the engine lab to exercise each engine behaviour by hand and check it against the brief. *(inferred)*
+- **Players** of The Drum Lich and Night Lanes: rhythm-game players on a desktop keyboard who want a hit that feels on time to score on time on their own setup.
+- **Creators** recording directional attacks and lane charts against a specific recording.
+- **Developers** building keyboard rhythm games with shared timing, chart and scoring code.
 
 ## Product Purpose
 
-A reusable browser rhythm engine. A chart travels with the recording it was authored against; each player's calibration travels with their setup. Two apps prove it: a rhythm boss fight and a music cue editor. A third, the engine lab, is a test bench.
+A reusable browser rhythm engine. A chart travels with the recording it was authored against; each player's calibration travels with their setup. The Drum Lich and Night Lanes demonstrate the same engine through directional combat and seven-lane score play.
 
 ## Positioning
 
@@ -31,10 +31,9 @@ Charts are authored against the music itself (detected beats and onsets, correct
 ## Capabilities and Constraints
 
 - Boss fight: tap-test calibration, manual input and visual offsets saved per setup, 88 directional attacks on the bundled song, early/late/on-time feedback with signed error, hitch replay.
-- Cue editor: waveform, beat and onset suggestions, marker correction, snapping, click preview, lighting preview, chart import and export.
-- Engine lab: one panel per engine responsibility.
+- Night Lanes supports taps, holds, combo, letter ranks and auto-charting.
+- Both apps let players record, undo, export and import charts.
 - The audio timeline is the only timing reference; visuals are derived from song time.
-- Hold attacks are planned, not built.
 
 ## Brand Commitments
 
