@@ -129,3 +129,116 @@ export function fightGrade(score: Score): string | null {
   const share = damageTaken(score) / Math.max(1, score.foe.max);
   return GRADES.find(([, min]) => share >= min)![0];
 }
+
+// ---------- HUD motion ----------
+// Every function below takes visual song time (seconds) and events stamped with it,
+// so a late frame or a seek draws exactly what an on-time frame would.
+
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const easeOutCubic = (x: number) => 1 - (1 - x) ** 3;
+
+/** A scale "punch": `peak` at age 0, easing out (monotonically decreasing) to exactly 1 at `settle` seconds; 1 for age < 0 or age >= settle. */
+export function punch(age: number, peak = 1.45, settle = 0.16): number {
+  if (!(age >= 0) || age >= settle) return 1;
+  return 1 + (peak - 1) * (1 - age / settle) ** 3;
+}
+
+/**
+ * Opacity that holds at 1 for `hold` seconds after an event, then eases down to `floor` over `fade` seconds and stays there.
+ * age < 0 (no event yet, or event in the future) returns `floor`. Monotonically non-increasing for age >= 0.
+ */
+export function fadeAfter(age: number, hold: number, fade: number, floor: number): number {
+  if (!(age >= 0)) return floor;
+  if (age <= hold) return 1;
+  const q = fade > 0 ? clamp01((age - hold) / fade) : 1;
+  // Smoothstep: leaves 1 gently and lands on the floor gently, so the fade reads as slow.
+  return 1 - (1 - floor) * q * q * (3 - 2 * q);
+}
+
+export interface Hit {
+  /** Visual song time the hit landed, seconds. */
+  at: number;
+  amount: number;
+}
+
+/** The latest hit at or before t, or null. */
+function latestHit<T extends { at: number }>(hits: readonly T[], t: number): T | null {
+  let latest: T | null = null;
+  for (const h of hits) if (h.at <= t && (!latest || h.at >= latest.at)) latest = h;
+  return latest;
+}
+
+/** The running damage counter beside the boss at time t: its total, punch scale, opacity and bone-to-orange flash. */
+export function damageCounter(hits: readonly Hit[], t: number): { value: number; scale: number; alpha: number; flash: number } {
+  let value = 0;
+  for (const h of hits) if (h.at <= t) value += h.amount;
+  const latest = latestHit(hits, t);
+  if (!latest) return { value, scale: 1, alpha: 0.35, flash: 0 };
+  const age = t - latest.at;
+  return { value, scale: punch(age), alpha: fadeAfter(age, 0.6, 2.4, 0.35), flash: Math.max(0, Math.min(1, 1 - age / 0.25)) };
+}
+
+/** Floating "+N" chips for hits at or before t that are younger than `life` seconds, oldest first. */
+export function damageChips(hits: readonly Hit[], t: number, life = 1.4): { amount: number; age: number; rise: number; alpha: number; scale: number }[] {
+  return hits
+    .filter((h) => h.at <= t && t - h.at < life)
+    .sort((a, b) => a.at - b.at)
+    .map((h) => {
+      const age = t - h.at;
+      const x = age / life;
+      return { amount: h.amount, age, rise: easeOutCubic(x), alpha: 1 - x ** 2, scale: punch(age, 1.6, 0.12) };
+    });
+}
+
+/** How long the damage ghost holds before draining, and when it meets the new health, seconds. */
+const GHOST_HOLD = 0.35;
+const GHOST_END = 0.9;
+
+/**
+ * The player's health with a damage ghost. `events` are hits on the player, each { at, hp } with hp the health after it, in any order.
+ * The ghost holds at the health before the latest hit for 0.35 s, then drains to hp by 0.9 s. ghost >= hp always.
+ */
+export function healthGhost(max: number, events: readonly { at: number; hp: number }[], t: number): { hp: number; ghost: number } {
+  const past = events.filter((e) => e.at <= t).sort((a, b) => a.at - b.at);
+  const latest = past.at(-1);
+  if (!latest) return { hp: max, ghost: max };
+  const hp = latest.hp;
+  const before = past.length > 1 ? past[past.length - 2]!.hp : max;
+  const age = t - latest.at;
+  if (age >= GHOST_END) return { hp, ghost: hp };
+  if (age < GHOST_HOLD) return { hp, ghost: Math.max(hp, before) };
+  const q = (age - GHOST_HOLD) / (GHOST_END - GHOST_HOLD);
+  return { hp, ghost: Math.max(hp, before + (hp - before) * easeOutCubic(q)) };
+}
+
+export const COUNTDOWN_LABELS = ["3", "2", "1", "FIGHT"] as const;
+/** How long FIGHT stays up, seconds. */
+export const FIGHT_HOLD = 0.7;
+
+/**
+ * The song times of the countdown's 3, 2, 1 and FIGHT: the three whole beats before the beat
+ * nearest `go`, then `go` itself; one second apart ending at `go` without a beat map.
+ */
+export function countdownTimes(grid: Pick<BeatGrid, "beatAt" | "timeAt"> | null, go: number): number[] {
+  if (!grid) return [go - 3, go - 2, go - 1, go];
+  const beat = Math.round(grid.beatAt(go));
+  return [grid.timeAt(beat - 3), grid.timeAt(beat - 2), grid.timeAt(beat - 1), go];
+}
+
+/** The countdown label showing at t and its age, or null before the 3 and once FIGHT has shown for 0.7 s. */
+export function countdownAt(grid: Pick<BeatGrid, "beatAt" | "timeAt"> | null, go: number, t: number): { label: string; age: number } | null {
+  const times = countdownTimes(grid, go);
+  for (let i = times.length - 1; i >= 0; i--) {
+    if (times[i]! > t) continue;
+    const age = t - times[i]!;
+    const span = i === times.length - 1 ? FIGHT_HOLD : times[i + 1]! - times[i]!;
+    return age < span ? { label: COUNTDOWN_LABELS[i]!, age } : null;
+  }
+  return null;
+}
+
+/** Song progress from 0 to 1 between `start` and `end`, clamped. */
+export function songProgress(t: number, start: number, end: number): number {
+  if (end <= start) return t >= end ? 1 : 0;
+  return clamp01((t - start) / (end - start));
+}
