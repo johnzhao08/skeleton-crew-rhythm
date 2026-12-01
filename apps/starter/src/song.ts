@@ -2,7 +2,7 @@ import { createChart, sha256HexSync, type Chart, type Cue, type Marker } from "@
 import { generateDemoTrack, type DemoTrack } from "@skeleton-crew/engine/fixtures";
 
 /**
- * The engine's generated drum loop at a steady 96 BPM: 32 beats, about 21 seconds.
+ * The engine's generated drum loop at a steady 96 BPM: eight bars and a final downbeat.
  * It is built in code, so the starter ships no audio file and needs no licence.
  */
 export function starterTrack(): DemoTrack {

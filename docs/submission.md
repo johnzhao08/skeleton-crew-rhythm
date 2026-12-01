@@ -22,6 +22,8 @@ Our [Kiro steering file](../.kiro/steering/engine.md) gives implementation work 
 
 For the runnable starter, Kiro used the existing generated drum track, chart loader and play session to build a two-key game. Forwarding keyboard events into that session preserves the timestamp rule above. A developer can widen the perfect window in [one settings file](../apps/starter/src/game.ts) and observe a different grade for the same timing error. The [starter tests](../apps/starter/test/starter.test.ts) exercise the chart, key mapping and grade change through the shared game API.
 
+Kiro also checked the instructions against the playable encounter. Its first draft used the default damage of 15 per slam. Inspecting the [bundled chart](../apps/boss-fight/src/encounter.chart.json) showed that each of its 88 slams overrides the default with 8. The [fight guide](../apps/boss-fight/README.md) now explains the resulting survival budget. Kiro also limited the grade explanation to victories, since a defeated player still gets a damage tally but no letter grade.
+
 The repository also defines [a test writer](../.kiro/agents/test-writer.md) with write access scoped to the test directories and [an implementer](../.kiro/agents/implementer.md) with a separate role. The [agent configuration change](https://github.com/johnzhao08/skeleton-crew-rhythm/commit/054177a) records how those roles were set up.
 
 ## Credits
