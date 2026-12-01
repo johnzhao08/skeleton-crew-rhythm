@@ -30,15 +30,15 @@ describe("buildEncounter", () => {
     expect(warning.end).toBeCloseTo(12.384, 9);
   });
 
-  it("skips a requested time with no snare-like onset within 100 ms", () => {
-    expect(loadEncounter(buildEncounter(createChart(rec, markers()), [13.0])).slams).toHaveLength(0);
+  it("skips a requested time with no drum onset within 100 ms", () => {
+    expect(loadEncounter(buildEncounter(createChart(rec, markers()), [11.0, 13.2])).slams).toHaveLength(0);
   });
 });
 
 describe("loadEncounter", () => {
-  it("returns judged targets in the parry lane at the slam times", () => {
+  it("returns judged targets in each slam's direction lane at the slam times", () => {
     const enc = loadEncounter(buildEncounter(createChart(rec, markers()), [12.384]));
-    expect(enc.targets).toEqual([{ id: enc.slams[0]!.id, time: enc.slams[0]!.start, lane: "parry" }]);
+    expect(enc.targets).toEqual([{ id: enc.slams[0]!.id, time: enc.slams[0]!.start, lane: "left" }]);
   });
 
   it("reports an error for a slam that is not judged", () => {

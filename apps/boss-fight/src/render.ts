@@ -1,5 +1,6 @@
 import type { CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { CombatState } from "./combat.ts";
+import type { Direction } from "./encounter.ts";
 import { bossPose } from "./visuals.ts";
 
 export interface ArenaView {
@@ -11,6 +12,8 @@ export interface ArenaView {
   feedback: { text: string; verdict: Verdict; at: number } | null;
   /** performance.now ms of the last parry press, for the shield flash. */
   pressAt: number;
+  /** Direction of the last parry press. */
+  pressDir?: Direction | null;
   now: number;
   /** Hint drawn under the shield while no fight runs. */
   prompt?: string | null;
@@ -39,6 +42,19 @@ function bar(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: nu
   g.fillText(label, x, y - 5 * dpr);
 }
 
+const STEP: Record<Direction, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+
+/** A filled triangle at (x, y) pointing along (dx, dy). */
+function arrow(g: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, size: number, color: string): void {
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(x + dx * size, y + dy * size);
+  g.lineTo(x - dy * size * 0.8, y + dx * size * 0.8);
+  g.lineTo(x + dy * size * 0.8, y - dx * size * 0.8);
+  g.closePath();
+  g.fill();
+}
+
 /** Draw the arena. Boss pose and the closing warning ring come from song time only. */
 export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const { g, w, h, dpr } = fit(canvas);
@@ -48,7 +64,7 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   g.fillStyle = sky;
   g.fillRect(0, 0, w, h);
 
-  const pose = v.timeline ? bossPose(v.timeline, v.t) : { state: "idle" as const, progress: 0 };
+  const pose = v.timeline ? bossPose(v.timeline, v.t) : { state: "idle" as const, progress: 0, direction: null };
   const cx = w / 2;
   const bossY = h * 0.36;
   const s = Math.min(w, h) / 420;
@@ -119,11 +135,13 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   g.lineWidth = 3 * s;
   g.stroke();
   if (pose.state === "windup") {
-    g.strokeStyle = `rgba(240,80,70,${0.4 + 0.6 * pose.progress})`;
-    g.lineWidth = 5 * s;
-    g.beginPath();
-    g.arc(cx, shieldY, shieldR + (1 - pose.progress) * 180 * s, 0, Math.PI * 2);
-    g.stroke();
+    const [dx, dy] = pose.direction ? STEP[pose.direction] : [0, -1];
+    const d = shieldR + 14 * s + (1 - pose.progress) * 180 * s;
+    arrow(g, cx + dx * d, shieldY + dy * d, -dx, -dy, 16 * s, `rgba(240,80,70,${0.4 + 0.6 * pose.progress})`);
+  }
+  if (flash > 0 && v.pressDir) {
+    const [dx, dy] = STEP[v.pressDir];
+    arrow(g, cx + dx * (shieldR + 4 * s), shieldY + dy * (shieldR + 4 * s), dx, dy, 12 * s, `rgba(143,193,255,${flash})`);
   }
 
   if (v.combat) {
