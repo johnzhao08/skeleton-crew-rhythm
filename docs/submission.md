@@ -13,7 +13,7 @@ In the boss fights, **The Drum Star** and **The Phantom Maestro**, parry directi
 ## Try the timing experiment
 
 1. On a desktop keyboard, start The Drum Star and parry a few attacks. Stop the fight or play to its end.
-2. Select **Every attack** on the end screen, scroll past the results table and choose **Replay last fight**. The game inserts a simulated rendering stall before the first press and judges the recorded inputs again. Compare the timestamp verdicts with the frame-time verdicts. The displayed counts come from your run.
+2. Go back to the menu, open **Setup** and choose **Replay last fight** under Lag test. The game inserts a simulated rendering stall before the first press and judges the recorded inputs again. Compare the timestamp verdicts with the frame-time verdicts. The displayed counts come from your run.
 3. Open Night Lanes and play a long note. Hold the key until the tail reaches the line. Its final grade uses the worse of the press and release grades.
 
 ## Kiro and the timing decision

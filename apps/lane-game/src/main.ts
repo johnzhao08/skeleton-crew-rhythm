@@ -4,7 +4,7 @@
 import {
   Calibrator, CueTimeline, InterruptionWatcher, PlaySession, RhythmRuntime, visualSongTime, type BeatGrid, type Chart, type Judgement,
 } from "@skeleton-crew/engine";
-import { AuthoringSession, fetchTrack, importChart, openTrack, type Track } from "@skeleton-crew/editor";
+import { AuthoringSession, fetchTrack, openTrack, type Track } from "@skeleton-crew/editor";
 import type { Score, Song } from "@skeleton-crew/game";
 import { NIGHT_LANES as GAME } from "./game.ts";
 import { drawStage, type Beam, type Grade, type Hit } from "./render.ts";
@@ -182,7 +182,6 @@ function pick(t: Entry): void {
   noSong();
   setTheme(THEMES[t.theme]);
   showSong(t);
-  button("chart-default").hidden = !bundled(t);
   // The authoring draft belongs to one song's audio; its controls wait until that song is chosen again.
   button("undo").disabled = button("clear").disabled = button("export").disabled = true;
   $("author-status").textContent = "";
@@ -439,19 +438,6 @@ $("export").onclick = () => {
   a.click();
   URL.revokeObjectURL(a.href);
 };
-$<HTMLInputElement>("chart-file").onchange = async (e) => {
-  const input = e.target as HTMLInputElement;
-  const f = input.files?.[0];
-  input.value = "";
-  if (!f || !track || play.active || author.recording) return;
-  try {
-    const { chart, match } = importChart(await f.text(), track.recording);
-    if (useChart(chart, f.name) && !match.ok) say(`${match.reason}. Notes may not line up with the music.`);
-  } catch (err) {
-    say(`Could not read ${f.name}: ${(err as Error).message}`);
-  }
-};
-$("chart-default").onclick = () => void (track && bundled(current) && !play.active && !author.recording && useChart(current.chart, "bundled chart"));
 
 // ---------- Custom song ----------
 const music = $<HTMLInputElement>("music-file");

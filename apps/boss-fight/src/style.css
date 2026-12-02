@@ -342,7 +342,7 @@ h1 {
 @keyframes panel-in { from { transform: translateX(24px); opacity: 0; } }
 .panel-head { display: flex; justify-content: space-between; align-items: center; }
 h2 { margin: 0; font: 800 22px var(--display); letter-spacing: -0.02em; }
-h3 { margin: 0 0 10px; font: 700 13px var(--display); color: var(--danger-hi); }
+h3 { margin: 0 0 10px; font: 800 17px/1 var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bone); }
 .panel section { display: flex; flex-direction: column; gap: 10px; }
 .help { margin: 0; color: var(--mute); font-size: 13px; }
 kbd { font: 500 11px var(--mono); padding: 1px 6px; background: var(--ink-3); border: 1px solid var(--line); border-radius: 3px; color: var(--bone); }
@@ -362,16 +362,6 @@ input:hover { border-color: var(--danger-hi); }
 .slider output { font: 500 12px var(--mono); color: var(--bone); text-align: right; font-variant-numeric: tabular-nums; }
 .readout { font: 400 12px/1.6 var(--mono); color: var(--bone); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .readout:empty { display: none; }
-
-.table-wrap { scrollbar-color: var(--mute) transparent; overflow-x: auto; max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
-table { width: 100%; border-collapse: collapse; font: 400 12px var(--mono); font-variant-numeric: tabular-nums; }
-th { position: sticky; top: 0; background: var(--ink-3); color: var(--mute); font-weight: 500; text-align: left; }
-th, td { padding: 7px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-tbody tr:last-child td { border-bottom: 0; }
-.v-on-time { color: var(--bone); font-weight: 600; }
-.v-early, .v-late { color: var(--bone); }
-.v-miss { color: var(--danger-hi); }
-#results-empty[hidden] { display: none; }
 
 @media (max-width: 860px) {
   .stage-card { top: auto; bottom: 72px; transform: none; width: auto; right: 24px; left: 24px; gap: 16px; padding: 20px; background: var(--ink-2); border: 1px solid var(--line); border-radius: 8px; }
