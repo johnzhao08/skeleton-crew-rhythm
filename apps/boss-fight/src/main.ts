@@ -7,7 +7,7 @@ import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import { AUTHOR_SONGS, BOSSES, bossById, defaultAuthorSong, type AuthorSong, type BossDef, type SongInfo } from "./bosses.ts";
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { cardClick, MENU_CARDS, menuStep, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
+import { authorControls, cardClick, MENU_CARDS, menuStep, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
 import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -453,15 +453,16 @@ const draftSlams = () => (draftHere() && author.chart?.cues.filter((c) => c.kind
 
 /** Enable the author screen's buttons for the current song, draft and boss track. */
 function refreshAuthor(): void {
-  // While analysis, take startup or an upload is pending, nothing on this screen may change the draft.
-  const has = draftHere() && !!author.chart?.cues.length && !author.recording && !pending;
-  button("author-record").disabled = pending || (!authorTrack && !author.recording);
-  button("author-undo").disabled = !draftHere() || !author.canUndo || author.recording || pending;
-  button("author-clear").disabled = button("author-export").disabled = !has;
+  const on = authorControls({ pending, recording: author.recording, draftHere: draftHere(), cues: (draftHere() && author.chart?.cues.length) || 0, slams: draftSlams(), canUndo: author.canUndo, hasTrack: !!authorTrack });
+  button("author-record").disabled = !on.record;
+  button("author-undo").disabled = !on.undo;
+  button("author-clear").disabled = !on.clear;
+  button("author-export").disabled = !on.export;
   // The draft fights on its own track, so the boss's song need not have loaded.
-  button("author-fight").disabled = !draftSlams() || pending || author.recording;
-  for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-boss"], input[name="author-song"]')) r.disabled = pending;
-  $<HTMLInputElement>("author-audio").disabled = $<HTMLInputElement>("author-clicks").disabled = pending;
+  button("author-fight").disabled = !on.fight;
+  for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-boss"], input[name="author-song"]')) r.disabled = !on.choices;
+  $<HTMLInputElement>("author-audio").disabled = !on.upload;
+  $<HTMLInputElement>("author-clicks").disabled = !on.clicks;
 }
 
 function authorStatus(text: string): void {
