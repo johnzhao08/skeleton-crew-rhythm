@@ -435,15 +435,14 @@ $("start").onclick = () => void startFight();
 $("again").onclick = () => void startFight();
 $("stop").onclick = () => (author.recording ? finishTake() : endFight("stopped"));
 
-// ---------- Replay with a hitch ----------
+// ---------- Lag test: replay the last fight with a simulated freeze ----------
 $("replay").onclick = () => {
   const ms = Number($<HTMLInputElement>("hitch-ms").value);
   const r = play.lastRun && compareHitch(play.lastRun, ms);
   if (!r) return;
   $("replay-summary").innerHTML =
-    `Same ${r.presses} timestamped presses with a ${ms} ms hitch just before the first press.<br>` +
-    `Judged from event timestamps: <b>${r.identical}/${r.total} identical</b>. ` +
-    `Judged from frame time instead: <b>${r.changed} verdict${r.changed === 1 ? "" : "s"} changed</b>.`;
+    `Results with a ${ms} ms freeze: <b>${r.identical} of ${r.total} the same</b>. ` +
+    `If the game judged by screen updates instead, <b>${r.changed} ${r.changed === 1 ? "result" : "results"} would have changed</b>.`;
 };
 
 // ---------- Authoring ----------
@@ -655,6 +654,24 @@ for (const p of PANELS) {
   $(`toggle-${p}`).onclick = () => showPanel(openPanel === p ? null : p);
   $(`close-${p}`).onclick = () => showPanel(null);
 }
+
+// A press outside the open panel closes it, like Escape. The panel toggles open and close it themselves.
+// The click that follows that press is swallowed, so it does not also pick a boss or start a fight.
+let swallowClick = false;
+document.addEventListener("pointerdown", (e) => {
+  swallowClick = false;
+  const target = e.target as Element;
+  if (!openPanel || target.closest(".panel, .panel-toggle")) return;
+  showPanel(null);
+  swallowClick = true;
+}, true);
+document.addEventListener("click", (e) => {
+  // detail is 0 for clicks made with the keyboard, which no pointer press closed anything for.
+  if (!swallowClick || e.detail === 0) return;
+  swallowClick = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 // ---------- Calibration ----------
 function showProfile(): void {
