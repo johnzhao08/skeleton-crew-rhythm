@@ -54,32 +54,32 @@ describe("nextScreen", () => {
 
 describe("cardClick", () => {
   it("selects a boss that is not selected, and enters the one that is", () => {
-    expect(cardClick("lich", "maestro")).toBe("select");
-    expect(cardClick("maestro", "lich")).toBe("select");
-    expect(cardClick("lich", "lich")).toBe("enter");
+    expect(cardClick("star", "maestro")).toBe("select");
+    expect(cardClick("maestro", "star")).toBe("select");
+    expect(cardClick("star", "star")).toBe("enter");
     expect(cardClick("maestro", "maestro")).toBe("enter");
   });
 
   it("selects and enters the author card the same way", () => {
-    expect(cardClick("lich", "author")).toBe("select");
+    expect(cardClick("star", "author")).toBe("select");
     expect(cardClick("maestro", "author")).toBe("select");
-    expect(cardClick("author", "lich")).toBe("select");
+    expect(cardClick("author", "star")).toBe("select");
     expect(cardClick("author", "author")).toBe("enter");
   });
 });
 
 describe("MENU_CARDS", () => {
   it("lists the bosses in BOSSES order, then the author card", () => {
-    expect([...MENU_CARDS]).toEqual(["lich", "maestro", "author"]);
+    expect([...MENU_CARDS]).toEqual(["star", "maestro", "author"]);
   });
 });
 
 describe("menuStep", () => {
   it.each([
-    ["lich", 1, "maestro"],
+    ["star", 1, "maestro"],
     ["maestro", 1, "author"],
     ["author", -1, "maestro"],
-    ["maestro", -1, "lich"],
+    ["maestro", -1, "star"],
   ] as [string, -1 | 1, string][])("%s step %i -> %s", (current, step, expected) => {
     expect(menuStep(current, step)).toBe(expected);
   });
@@ -89,7 +89,7 @@ describe("menuStep", () => {
   });
 
   it("stays on the first card going left, with no wrap", () => {
-    expect(menuStep("lich", -1)).toBe("lich");
+    expect(menuStep("star", -1)).toBe("star");
   });
 });
 

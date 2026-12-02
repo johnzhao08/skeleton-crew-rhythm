@@ -1,8 +1,8 @@
 import type { Chart } from "@skeleton-crew/engine";
-import lichChart from "./encounter.chart.json" with { type: "json" };
+import starChart from "./encounter.chart.json" with { type: "json" };
 import maestroChart from "./maestro.chart.json" with { type: "json" };
 
-export type BossId = "lich" | "maestro";
+export type BossId = "star" | "maestro";
 
 /** A boss's colours. The player's orange is shared by every boss and is not part of a theme. */
 export interface Theme {
@@ -41,7 +41,7 @@ export const PLAYER_ORANGE = "#ff8a1f";
 
 export const BOSSES: readonly BossDef[] = [
   {
-    id: "lich",
+    id: "star",
     name: "The Drum Star",
     theme: { ink: "#0c0814", ink2: "#150e22", ink3: "#1f1531", line: "#3a2a58", danger: "#8f45ff", dangerHi: "#c3a0ff", bone: "#f3ecff", mute: "#b1a3cc" },
     song: {
@@ -52,7 +52,7 @@ export const BOSSES: readonly BossDef[] = [
       source: "https://opengameart.org/content/the-9th-circle",
       credit: '"The 9th Circle" by Joth, CC0 1.0',
     },
-    chart: lichChart as Chart,
+    chart: starChart as Chart,
   },
   {
     id: "maestro",
