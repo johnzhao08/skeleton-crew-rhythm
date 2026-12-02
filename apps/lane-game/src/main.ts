@@ -9,7 +9,9 @@ import type { Score, Song } from "@skeleton-crew/game";
 import { NIGHT_LANES as GAME } from "./game.ts";
 import { drawStage, type Beam, type Grade, type Hit } from "./render.ts";
 import { jacketSvg } from "./jacket.ts";
-import { checkAudioFile, checkDuration, loadThemeChoice, saveThemeChoice, songTitle } from "./custom.ts";
+import {
+  CUSTOM_TITLE, UPLOAD, checkAudioFile, checkDuration, customSongs, defaultCustomSong, loadThemeChoice, saveThemeChoice, songTitle,
+} from "./custom.ts";
 import { CUSTOM_THEMES, THEMES, applyTheme, cssVars, type Theme, type ThemeId } from "./themes.ts";
 import { PANELS, cornerToggles, panelAllowed, type Panel, type Screen } from "./panels.ts";
 import { BUNDLED, type BundledTrack } from "./tracks.ts";
@@ -38,9 +40,16 @@ function storage(): Storage | null {
     return null;
   }
 }
-/** The player's own song: decoded in this browser only, never uploaded anywhere. */
-const CUSTOM: { id: "custom"; title: string; artist: string; theme: ThemeId; track: Track | null } = {
-  id: "custom", title: "Your song", artist: "Your upload", theme: loadThemeChoice(storage()), track: null,
+/**
+ * The custom card: a chart the player records on a bundled song or on their own upload. An upload
+ * is decoded in this browser only, never uploaded anywhere. `track` is the chosen song's audio.
+ */
+const CUSTOM: {
+  id: "custom"; title: string; artist: string; theme: ThemeId; track: Track | null;
+  song: string; upload: { track: Track; title: string; status: string } | null;
+} = {
+  id: "custom", title: CUSTOM_TITLE, artist: "Your upload", theme: loadThemeChoice(storage()), track: null,
+  song: defaultCustomSong(BUNDLED), upload: null,
 };
 type Entry = BundledTrack | typeof CUSTOM;
 const ENTRIES: readonly Entry[] = [...BUNDLED, CUSTOM];
@@ -391,7 +400,7 @@ function showDraft(prefix: string): void {
 
 async function startTake(): Promise<void> {
   if (!track || play.active || author.recording || opening) return;
-  $<HTMLInputElement>("music-file").disabled = opening = true;
+  lockSongs(opening = true);
   try {
     calibrator.cancelTapTest();
     if (ctx.state !== "running") await ctx.resume();
@@ -400,7 +409,7 @@ async function startTake(): Promise<void> {
     runtime.calibration = calibrator.calibration;
     await author.startTake(runtime, { clicks: "beats" });
   } finally {
-    $<HTMLInputElement>("music-file").disabled = opening = false;
+    lockSongs(opening = false);
   }
   timeline = new CueTimeline(GAME.load(author.chart!).compiled.cues);
   resetRun();
@@ -464,15 +473,84 @@ music.onchange = async () => {
     if (!length.ok) return void (line.textContent = length.reason);
     // The song cannot change under a run or a take that started while the file was decoding.
     if (busy()) return void (line.textContent = `${f.name} was not used: a run started while it loaded.`);
-    CUSTOM.track = t;
-    CUSTOM.title = songTitle(f.name);
-    $("custom-title").textContent = CUSTOM.title;
-    line.textContent = `${f.name} · ${clockText(t.buffer.duration)}`;
-    if (current === CUSTOM) pick(CUSTOM);
+    CUSTOM.upload = { track: t, title: songTitle(f.name), status: `${f.name} · ${clockText(t.buffer.duration)}` };
+    chooseSong(UPLOAD);
   } catch (err) {
     if (token === upload) line.textContent = `Could not read ${f.name}: ${(err as Error).message}`;
   }
 };
+
+// ---------- Custom song choice ----------
+const UPLOAD_HINT = "Up to 50 MB and 10 minutes. The music stays in this browser.";
+
+/** The song choices and the file button cannot change while a take is being prepared. */
+function lockSongs(on: boolean): void {
+  music.disabled = on;
+  for (const b of $("custom-songs").querySelectorAll<HTMLButtonElement>(".song-choice")) b.disabled = on;
+}
+
+/** Record the custom chart on a bundled song or on the upload. A bundled song's audio loads in the background. */
+function chooseSong(id: string, focus = false): void {
+  if (busy()) return;
+  CUSTOM.song = id;
+  for (const b of $("custom-songs").querySelectorAll<HTMLButtonElement>(".song-choice")) {
+    const on = b.dataset.song === id;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on && focus) b.focus();
+  }
+  const line = $("music-status");
+  const b = BUNDLED.find((t) => t.id === id);
+  if (!b) {
+    CUSTOM.track = CUSTOM.upload?.track ?? null;
+    CUSTOM.title = CUSTOM.upload?.title ?? CUSTOM_TITLE;
+    CUSTOM.artist = "Your upload";
+    line.textContent = CUSTOM.upload?.status ?? `Choose music. ${UPLOAD_HINT}`;
+    return showCustomSong();
+  }
+  CUSTOM.track = null;
+  CUSTOM.title = b.title;
+  CUSTOM.artist = b.artist;
+  line.textContent = `Loading ${b.title}…`;
+  showCustomSong();
+  loadTrack(b)
+    .then((t) => {
+      if (CUSTOM.song !== id) return;
+      CUSTOM.track = t;
+      line.textContent = `${b.title} by ${b.artist} · ${clockText(t.buffer.duration)}`;
+      showCustomSong();
+    })
+    .catch((err) => CUSTOM.song === id && (line.textContent = `Could not load ${b.title}: ${(err as Error).message}`));
+}
+
+/** Show the chosen song on the custom screen; when that screen is open, its audio and draft follow. */
+function showCustomSong(): void {
+  $("custom-title").textContent = CUSTOM.title;
+  $("custom-artist").textContent = CUSTOM.artist;
+  if (current === CUSTOM && screen === "custom" && !busy()) pick(CUSTOM);
+}
+
+function buildSongChoices(): void {
+  const group = $("custom-songs");
+  const songs = customSongs(BUNDLED);
+  for (const s of songs) {
+    const b = document.createElement("button");
+    b.className = "song-choice";
+    b.setAttribute("role", "radio");
+    b.dataset.song = s.id;
+    b.textContent = s.label;
+    if (s.by) b.append(Object.assign(document.createElement("span"), { className: "by", textContent: s.by }));
+    b.onclick = () => chooseSong(s.id);
+    group.append(b);
+  }
+  group.onkeydown = (e) => {
+    const step = ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as Record<string, number>)[e.code];
+    if (!step) return;
+    e.preventDefault();
+    const at = songs.findIndex((s) => s.id === CUSTOM.song);
+    chooseSong(songs[(at + step + songs.length) % songs.length]!.id, true);
+  };
+}
 
 /** Paint the custom song's jacket and menu card in the chosen theme, and mark its swatch. */
 function chooseTheme(id: ThemeId, focus = false): void {
@@ -485,7 +563,7 @@ function chooseTheme(id: ThemeId, focus = false): void {
     if (on && focus) b.focus();
   }
   $("custom-jacket").innerHTML = jacketSvg(THEMES[id], "custom-xl");
-  fillCard($("custom-card"), THEMES[id], CUSTOM.id, "Your song", "Upload your music", "Record a chart · play it");
+  fillCard($("custom-card"), THEMES[id], CUSTOM.id, CUSTOM_TITLE, "Pick a song or upload one", "Record a chart · play it");
   if (current !== CUSTOM) return;
   setTheme(THEMES[id]);
   showSong(CUSTOM);
@@ -681,6 +759,8 @@ function frame(): void {
 showProfile();
 buildMenu();
 buildSwatches();
+buildSongChoices();
+chooseSong(CUSTOM.song);
 chooseTheme(CUSTOM.theme);
 setTheme(THEMES[current.theme]);
 showSong(current);

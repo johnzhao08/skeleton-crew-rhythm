@@ -159,6 +159,8 @@ button.play kbd { font-size: 13px; padding: 4px 8px; margin-left: 14px; vertical
 .part .row { margin-top: 0; }
 button.swatch { display: flex; align-items: center; gap: 6px; background: var(--panel); }
 button.swatch[aria-checked="true"] { border-color: var(--pink); }
+button.song-choice[aria-checked="true"] { border-color: var(--pink); }
+.song-choice .by { color: var(--mute); margin-left: 6px; }
 
 /* ---------- Menu: song select ---------- */
 .menu {
