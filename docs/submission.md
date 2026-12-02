@@ -18,7 +18,7 @@ In the boss fights, **The Drum Star** and **The Phantom Maestro**, parry directi
 
 ## Kiro and the timing decision
 
-We built the project mainly in the **Kiro IDE**. The custom agents below ran there as subagents, and the steering file was loaded into every session. The research behind the project, including the ideas we rejected, is in [Kiroween project research](kiroween-2026-research.md) and [rhythm engine timing research](rhythm-engine-research.md).
+We built the project mainly in the **Kiro CLI**, after starting in the Kiro IDE. The CLI suited long autonomous runs from the terminal better. Both clients read the same `permissions` rules, so the agents' allow and deny rules worked the same way in each. Because the implementer could not edit tests and the orchestrator could not force-push, those prompts never came up, and the prompts that did appear were the decisions worth reviewing. The custom agents below ran as subagents, and the steering file was loaded into every session. The research behind the project, including the ideas we rejected, is in [Kiroween project research](kiroween-2026-research.md) and [rhythm engine timing research](rhythm-engine-research.md).
 
 Our [Kiro steering file](../.kiro/steering/engine.md) gives implementation work a concrete constraint: use the keyboard event's timestamp and preserve chart times when a player calibrates their setup. The [hitch replay test](../packages/engine/test/judge.test.ts) exercises that decision by feeding the same input sequence through regular and stalled frame schedules. The boss fight exposes the same experiment to a player.
 
