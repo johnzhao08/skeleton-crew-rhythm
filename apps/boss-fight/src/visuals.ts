@@ -496,3 +496,189 @@ export function piecesAt(splits: readonly Split[], t: number): Piece[] {
   }
   return out;
 }
+
+// ---------- Maestro motion ----------
+// The Phantom Maestro floats about when it has nothing to throw, and its waves and attacks are
+// curves. Like the rest, all of it is a function of song time and the cues.
+
+/** The least quiet time between attacks, seconds, for the boss to float. Shorter gaps it waits out in place. */
+export const IDLE_GAP = 2;
+/** How long the float takes to rise at the start of a quiet gap and to settle at its end, seconds. */
+const FLOAT_RAMP = 0.5;
+
+const smoothstep = (x: number) => {
+  const q = clamp01(x);
+  return q * q * (3 - 2 * q);
+};
+
+/** The spans where an attack is winding up or striking, from each warning start to STRIKE after its slam, merged where they touch. */
+function busySpans(timeline: CueTimeline): [number, number][] {
+  const spans: [number, number][] = [];
+  for (const slam of timeline.cues) {
+    if (slam.kind !== "slam") continue;
+    const warn = timeline.cues.find((c) => c.kind === "warning" && Math.abs(c.end - slam.start) < 1e-9);
+    spans.push([warn ? warn.start : slam.start, slam.start + STRIKE]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const s of spans) {
+    const last = out.at(-1);
+    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+    else out.push([s[0], s[1]]);
+  }
+  return out;
+}
+
+/** Busy spans are a function of the cues alone, so work them out once per timeline. */
+const BUSY = new WeakMap<CueTimeline, [number, number][]>();
+
+/** The slow drift the float follows: two sines on each axis, so it never quite repeats. Each axis stays in [-1, 1]. */
+function drift(t: number): { x: number; y: number } {
+  return {
+    x: 0.6 * Math.sin(t * 0.9) + 0.4 * Math.sin(t * 0.37 + 1),
+    y: 0.55 * Math.sin(t * 1.3 + 0.4) + 0.45 * Math.sin(t * 0.5 + 2.1),
+  };
+}
+
+/**
+ * How far the boss floats from its station at song time t. `amount` is 0 while an attack winds up
+ * or strikes and through any quiet gap of IDLE_GAP seconds or less; in a longer gap it rises to 1
+ * over FLOAT_RAMP seconds and settles back to 0 by the next warning. x and y (each in [-1, 1]) are
+ * the drift scaled by `amount`, so exactly 0 when it is. With no timeline (the menu) it always floats.
+ */
+export function idleFloat(timeline: CueTimeline | null, t: number): { amount: number; x: number; y: number } {
+  let amount = 1;
+  if (timeline) {
+    let spans = BUSY.get(timeline);
+    if (!spans) BUSY.set(timeline, (spans = busySpans(timeline)));
+    // The quiet gap around t: from the end of the last busy span before it to the start of the next.
+    let from = -Infinity;
+    let to = Infinity;
+    for (const [a, b] of spans) {
+      if (a > t) {
+        to = a;
+        break;
+      }
+      from = b;
+      if (t <= b) return { amount: 0, x: 0, y: 0 };
+    }
+    if (!(to - from > IDLE_GAP)) return { amount: 0, x: 0, y: 0 };
+    amount = Math.min(smoothstep((t - from) / FLOAT_RAMP), smoothstep((to - t) / FLOAT_RAMP));
+    if (amount < 1e-9) return { amount: 0, x: 0, y: 0 };
+  }
+  const d = drift(t);
+  return { amount, x: d.x * amount, y: d.y * amount };
+}
+
+/** The arena the boss roams: its size, the player's centre, how far to stay from the player, and the margin from the edges, in pixels. */
+export interface RoamArea {
+  w: number;
+  h: number;
+  px: number;
+  py: number;
+  keepOut: number;
+  margin: number;
+  /** A larger margin at the bottom, to stay clear of the health bar. Default `margin`. */
+  bottom?: number;
+}
+
+/** How long the roam takes to leave the boss's station at the start of a quiet gap, and to bring it home at the end, seconds. */
+const ROAM_RAMP = 1;
+
+/**
+ * Where the boss roams at song time t in a fight's quiet stretches, and how far it has left its
+ * station (`amount`, 0 to 1; the renderer blends from the station). The path circles the player on
+ * an ellipse whose radii breathe between `keepOut` and the edges, so it crosses the whole screen
+ * but never comes within `keepOut` of the player. `amount` follows the same quiet gaps as
+ * idleFloat with ROAM_RAMP ramps, so the boss is home before the next warning. No roam on the menu.
+ */
+export function roamAt(timeline: CueTimeline | null, t: number, area: RoamArea): { amount: number; x: number; y: number } {
+  const { w, h, px, py, keepOut, margin } = area;
+  const bottom = area.bottom ?? margin;
+  let amount = 0;
+  if (timeline) {
+    let spans = BUSY.get(timeline);
+    if (!spans) BUSY.set(timeline, (spans = busySpans(timeline)));
+    let from = -Infinity;
+    let to = Infinity;
+    let busy = false;
+    for (const [a, b] of spans) {
+      if (a > t) {
+        to = a;
+        break;
+      }
+      from = b;
+      if (t <= b) busy = true;
+    }
+    if (!busy && to - from > IDLE_GAP) amount = Math.min(smoothstep((t - from) / ROAM_RAMP), smoothstep((to - t) / ROAM_RAMP));
+    if (amount < 1e-9) amount = 0;
+  }
+  const angle = 0.35 * t + 0.8 * Math.sin(0.23 * t);
+  const k = 0.5 + 0.5 * Math.sin(0.41 * t + 1);
+  const rx = Math.max(keepOut, Math.max(px - margin, w - margin - px));
+  const ry = Math.max(keepOut, Math.max(py - margin, h - bottom - py));
+  let x = px + Math.cos(angle) * (keepOut + (rx - keepOut) * k);
+  let y = py + Math.sin(angle) * (keepOut + (ry - keepOut) * k);
+  x = Math.max(margin, Math.min(w - margin, x));
+  y = Math.max(margin, Math.min(h - bottom, y));
+  // Clamping to the edges can only pull a point inward on a small screen: push it back out of the player's circle.
+  const d = Math.hypot(x - px, y - py);
+  if (d < keepOut && d > 0) {
+    x = px + ((x - px) / d) * keepOut;
+    y = py + ((y - py) / d) * keepOut;
+  }
+  return { amount, x, y };
+}
+
+/** How many crests the maestro's edge wave has along a whole screen edge. */
+const SINE_CYCLES = 7;
+/** How fast its crests run toward the boss, cycles per second. */
+const SINE_SPEED = 2.2;
+
+/**
+ * The swell of each of `n` samples of the maestro's edge wave, `age` seconds after it starts:
+ * 0 until the wave reaches the sample, springing up, then falling away. The wave starts at the far
+ * end of the edge from `origin` (0 to 1 along it, where the boss is) and converges on the boss,
+ * swelling larger the nearer it gets. All 0 before age 0 and from WAVE_LIFE on.
+ */
+export function sineEnvelope(age: number, n: number, origin: number): number[] {
+  const far = Math.max(origin, 1 - origin);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const d = Math.abs((i + 0.5) / n - origin);
+    const x = (age - (far - d) * WAVE_SPREAD) / BLOCK_LIFE;
+    if (!(x > 0) || x >= 1) {
+      out.push(0);
+      continue;
+    }
+    const fall = Math.max(0, (x - 0.5) / 0.5);
+    const gain = 0.4 + 0.6 * (1 - d / Math.max(1e-9, far));
+    out.push(gain * spring(x / 0.4) * (1 - fall * fall * (3 - 2 * fall)));
+  }
+  return out;
+}
+
+/**
+ * The maestro's edge wave: a sine whose crests run in toward the boss from both ends, under the
+ * envelope of sineEnvelope. Each of `n` samples is in [-1.3, 1.3], and 0 wherever the envelope is.
+ */
+export function sineWave(age: number, n: number, origin: number): number[] {
+  return sineEnvelope(age, n, origin).map((env, i) => {
+    if (env === 0) return 0;
+    const d = Math.abs((i + 0.5) / n - origin);
+    return env * Math.sin(2 * Math.PI * (d * SINE_CYCLES + age * SINE_SPEED));
+  });
+}
+
+/** How far each shock arc trails the one ahead of it, as a share of the lane. */
+const SHOCK_GAP = 0.12;
+
+/**
+ * Where the arcs of a maestro attack are along its lane, 0 at the thrower and 1 at the player, for
+ * a fill that has travelled `f` of the way. The lead arc is at f (clamped to 0..1); each other arc
+ * trails the one before by SHOCK_GAP and waits at the thrower (0) until there is room for it.
+ */
+export function shockFronts(f: number, count = 3): number[] {
+  const lead = clamp01(f);
+  return Array.from({ length: count }, (_, i) => Math.max(0, lead - i * SHOCK_GAP));
+}

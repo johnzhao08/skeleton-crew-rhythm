@@ -1,6 +1,6 @@
 ---
 name: The Drum Lich
-description: A rhythm boss fight in flat shapes. Purple is danger, orange is you, the beat moves everything.
+description: A rhythm boss fight in flat shapes. Each boss has one danger colour (purple for the Drum Lich, green for the Phantom Maestro), orange is you, the beat moves everything.
 colors:
   ink: "#0c0814"
   ink-2: "#150e22"
@@ -8,6 +8,14 @@ colors:
   hairline: "#3a2a58"
   danger-purple: "#8f45ff"
   danger-purple-hi: "#c3a0ff"
+  maestro-ink: "#07110b"
+  maestro-ink-2: "#0c1a12"
+  maestro-ink-3: "#12261a"
+  maestro-hairline: "#24442f"
+  danger-green: "#3ee07a"
+  danger-green-hi: "#b2ffc9"
+  maestro-bone: "#eefff3"
+  maestro-mute: "#9dbfa9"
   player-orange: "#ff8a1f"
   player-orange-hi: "#ffa954"
   bone: "#f3ecff"
@@ -135,15 +143,16 @@ Fonts: Unbounded (display, banner, grade, countdown, hud-number, verdict, stat, 
 Radius: key 3px, block 4px, sheet 8px
 North Star: "The song is the boss"
 Rules:
-- The Two Sides Rule. Purple belongs to the boss and orange to the player.
+- The Two Sides Rule. The boss's danger colour belongs to the boss and orange to the player, on every boss.
+- One Palette Per Boss. The Drum Lich is purple on violet black; the Phantom Maestro is green on green black. `data-boss` on `<html>` swaps the CSS tokens and `src/bosses.ts` holds each theme for the canvas. Orange never changes.
 - The Steady Digits Rule. A number that changes is drawn with tabular figures: `font-variant-numeric: tabular-nums` in HTML, and every digit in a "0"-wide cell on the canvas.
 - The Flat Fill Rule. Every arena shape is a solid fill.
 Elevation:
 - Drawer: -24px 0 48px rgb(0 0 0 / .45)
 Don't:
 - Don't add outlines, gradients or glow to arena shapes.
-- Don't add a third hue to the arena.
-- Don't put orange on the boss's side or on chrome, or purple on the player.
+- Don't add a third hue to the arena: one danger colour for the boss in view, plus orange.
+- Don't put orange on the boss's side or on chrome, or a danger colour on the player.
 Do:
 - Do derive any new canvas motion during a fight from visual song time (`v.t`) and events stamped in it, never wall time.
 - Do make HUD numbers punch on their event and settle back, using the shared `punch` and `fadeAfter` curves.
