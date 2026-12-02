@@ -16,7 +16,9 @@
     <header class="topbar">
       <div class="topbar-actions">
         <button id="stop" class="ghost" hidden>Stop fight</button>
-        <button id="panel-toggle" class="ghost" aria-expanded="false" aria-controls="panel">Setup</button>
+        <button id="toggle-calibration" class="ghost panel-toggle" aria-expanded="false" aria-controls="panel-calibration">Calibration</button>
+        <button id="toggle-authoring" class="ghost panel-toggle" aria-expanded="false" aria-controls="panel-authoring">Author attacks</button>
+        <button id="toggle-setup" class="ghost panel-toggle" aria-expanded="false" aria-controls="panel-setup">Setup</button>
       </div>
     </header>
 
@@ -112,14 +114,13 @@
 
     <div id="notice" class="notice" role="status" hidden></div>
 
-    <aside id="panel" class="panel" hidden aria-label="Setup">
+    <aside id="panel-calibration" class="panel" hidden aria-labelledby="head-calibration">
       <div class="panel-head">
-        <h2>Setup</h2>
-        <button id="panel-close" class="ghost" aria-label="Close setup">Close</button>
+        <h2 id="head-calibration">Calibration</h2>
+        <button id="close-calibration" class="ghost" aria-label="Close calibration">Close</button>
       </div>
 
       <section>
-        <h3>Calibration</h3>
         <p class="help">Tap <kbd>Space</kbd> on each of 16 clicks, then adjust by hand if parries still feel early or late. Calibration changes how your presses and the visuals line up with the song. The attack times in the chart never change.</p>
         <div class="row">
           <label class="field">Setup <input id="setup" size="12" /></label>
@@ -131,9 +132,15 @@
         <label class="slider">Visual offset <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
         <div class="row"><button id="cal-save">Save for this setup</button><span id="cal-status" class="fine"></span></div>
       </section>
+    </aside>
+
+    <aside id="panel-authoring" class="panel" hidden aria-labelledby="head-authoring">
+      <div class="panel-head">
+        <h2 id="head-authoring">Author attacks</h2>
+        <button id="close-authoring" class="ghost" aria-label="Close author attacks">Close</button>
+      </div>
 
       <section>
-        <h3>Author attacks</h3>
         <p class="help">Record a take: the song plays and each arrow key or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> press adds an attack from that side. A press snaps to a drum hit within 100 ms, else to the nearest quarter beat, and the boss winds up two beats before it. Each take adds to the chart.</p>
         <div class="row">
           <label class="file">Use another song <input id="author-audio" type="file" accept="audio/*" /></label>
@@ -147,6 +154,13 @@
         </div>
         <div id="author-status" class="readout"></div>
       </section>
+    </aside>
+
+    <aside id="panel-setup" class="panel" hidden aria-labelledby="head-setup">
+      <div class="panel-head">
+        <h2 id="head-setup">Setup</h2>
+        <button id="close-setup" class="ghost" aria-label="Close setup">Close</button>
+      </div>
 
       <section>
         <h3>Chart</h3>

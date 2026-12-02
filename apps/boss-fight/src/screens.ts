@@ -13,5 +13,12 @@ const MOVES: Partial<Record<Screen, Partial<Record<Action, Screen>>>> = {
 /** Setup (calibration, charts, takes) is reachable only from the menu. */
 export const setupAllowed = (screen: Screen): boolean => screen === "menu";
 
+/** The menu's side panels, one open at a time. */
+export type Panel = "calibration" | "authoring" | "setup";
+export const PANELS: readonly Panel[] = ["calibration", "authoring", "setup"];
+
+/** Every panel follows the Setup rule: it opens only from the menu. */
+export const panelAllowed = (screen: Screen, _panel: Panel): boolean => setupAllowed(screen);
+
 /** The screen an action leads to; an action not in the table leaves the screen unchanged. */
 export const nextScreen = (screen: Screen, action: Action): Screen => MOVES[screen]?.[action] ?? screen;
