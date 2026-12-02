@@ -1,6 +1,6 @@
 import { BeatGrid } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
-import { countdownAt, damageChips, damageCounter, fadeAfter, healthGhost, punch, songProgress } from "../src/visuals.ts";
+import { countdownAt, damageChips, damageTop, damageCounter, fadeAfter, healthGhost, punch, songProgress } from "../src/visuals.ts";
 
 describe("punch", () => {
   it("is at its peak at age 0 and exactly 1 at settle and after", () => {
@@ -268,5 +268,18 @@ describe("songProgress", () => {
     expect(songProgress(5, 5, 5)).toBe(1);
     expect(songProgress(2, 8, 3)).toBe(0);
     expect(songProgress(3, 8, 3)).toBe(1);
+  });
+});
+
+describe("damageTop", () => {
+  // The Stop fight and Setup buttons sit 64 CSS px down and are about 35 CSS px tall.
+  it("starts the counter below the top-right buttons, in device pixels", () => {
+    expect(damageTop(1, 1)).toBeGreaterThanOrEqual(108);
+    expect(damageTop(2, 2)).toBeGreaterThanOrEqual(216);
+    expect(damageTop(2, 2)).toBe(damageTop(1, 1) * 2);
+  });
+
+  it("keeps its scaled position when that is already lower than the buttons", () => {
+    expect(damageTop(10, 1)).toBe(340);
   });
 });
