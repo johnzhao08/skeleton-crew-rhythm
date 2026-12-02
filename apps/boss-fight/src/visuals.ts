@@ -248,6 +248,14 @@ export function songProgress(t: number, start: number, end: number): number {
   return clamp01((t - start) / (end - start));
 }
 
+/**
+ * Where the damage counter's layout starts, in device pixels. The Stop fight and Setup buttons
+ * are HTML fixed 64 CSS px down and about 35 tall, so the counter starts clear of them.
+ */
+export function damageTop(s: number, dpr: number): number {
+  return Math.max(34 * s, 116 * dpr);
+}
+
 // ---------- Boss movement ----------
 // The boss stands at the far end of the lane its next slam comes down. Like everything else
 // it is a function of song time and the cues, so a seek or a late frame puts it in the same place.
