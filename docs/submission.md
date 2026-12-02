@@ -34,4 +34,4 @@ The repository also defines [a test writer](../.kiro/agents/test-writer.md) with
 
 ## Credits
 
-The Drum Lich uses “The 9th Circle” by Joth. Night Lanes uses “4.35” by sdacfn. Both recordings are CC0. The respective [fight guide](../apps/boss-fight/README.md) and [lane guide](../apps/lane-game/README.md) link the original recordings and describe the edits. The [test-track credits](../packages/engine/test/tracks/CREDITS.md) identify the analysis fixtures. Bundled fonts carry their respective [SIL Open Font Licenses](licenses/).
+The Drum Lich uses “The 9th Circle” by Joth and Night Lanes uses “4.35” by sdacfn, both CC0. The Phantom Maestro uses “Ghostpocalypse - 7 Master” by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0. The respective [fight guide](../apps/boss-fight/README.md) and [lane guide](../apps/lane-game/README.md) link the original recordings and describe the edits. The [test-track credits](../packages/engine/test/tracks/CREDITS.md) identify the analysis fixtures. Bundled fonts carry their respective [SIL Open Font Licenses](licenses/).
