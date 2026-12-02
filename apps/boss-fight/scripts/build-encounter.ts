@@ -1,8 +1,8 @@
 // Regenerates a boss's chart: analyses its song and authors the encounter on its beats.
-// Run with `npm run encounter -w @skeleton-crew/boss-fight -- lich|maestro` (default lich). Needs ffmpeg on PATH to decode the FLAC.
+// Run with `npm run encounter -w @skeleton-crew/boss-fight -- star|maestro` (default star). Needs ffmpeg on PATH to decode the FLAC.
 //
 // Songs:
-// - lich: "The 9th Circle" by Joth, CC0 1.0, https://opengameart.org/content/the-9th-circle
+// - star: "The 9th Circle" by Joth, CC0 1.0, https://opengameart.org/content/the-9th-circle
 //   The shipped file is the first 66 s, mixed to mono, with a 2.5 s fade-out, as FLAC for frame-exact timing.
 // - maestro: "Ghostpocalypse - 7 Master" Kevin MacLeod (incompetech.com)
 //   Licensed under Creative Commons: By Attribution 4.0 License https://creativecommons.org/licenses/by/4.0/
@@ -24,7 +24,7 @@ interface Encounter {
 }
 
 /** Which beats of each bar attack, by section. The song is a steady 120 BPM in 4/4. */
-function lichBeatsInBar(bar: number): number[] {
+function starBeatsInBar(bar: number): number[] {
   if (bar === 0) return []; // the first bar sets the tempo; a warning there would start before the song
   if (bar < 4) return [0]; // intro: one attack a bar
   if (bar < 8) return [0, 2];
@@ -35,7 +35,7 @@ function lichBeatsInBar(bar: number): number[] {
 }
 
 /** Direction phrases, one per four bars, read in order across the attacks of those bars. */
-const LICH_PHRASES: Direction[][] = [
+const STAR_PHRASES: Direction[][] = [
   ["down", "up", "left", "right"],
   ["left", "right", "left", "right", "down", "up", "down", "up"],
   ["down", "left", "down", "right", "up", "left", "up", "right"],
@@ -46,12 +46,12 @@ const LICH_PHRASES: Direction[][] = [
   ["right", "down", "left", "up", "left", "down", "right", "up"],
 ];
 
-function lichRequests(beats: number[]) {
+function starRequests(beats: number[]) {
   const requests: { time: number; lane: Direction }[] = [];
   for (let bar = 0; bar * 4 < beats.length; bar++) {
-    const phrase = LICH_PHRASES[Math.floor(bar / 4) % LICH_PHRASES.length]!;
-    let k = (bar % 4) * lichBeatsInBar(bar).length;
-    for (const b of lichBeatsInBar(bar)) {
+    const phrase = STAR_PHRASES[Math.floor(bar / 4) % STAR_PHRASES.length]!;
+    let k = (bar % 4) * starBeatsInBar(bar).length;
+    for (const b of starBeatsInBar(bar)) {
       const time = beats[bar * 4 + b];
       if (time !== undefined) requests.push({ time, lane: phrase[k++ % phrase.length]! });
     }
@@ -103,12 +103,12 @@ function maestroRequests(beats: number[]) {
 }
 
 const ENCOUNTERS: Record<string, Encounter> = {
-  lich: { file: "the-9th-circle.flac", title: "The 9th Circle", out: "encounter.chart.json", requests: lichRequests },
+  star: { file: "the-9th-circle.flac", title: "The 9th Circle", out: "encounter.chart.json", requests: starRequests },
   // Unhinted, the tracker locks at two thirds of the tempo (about 108 BPM); the hint finds about 161 BPM.
   maestro: { file: "ghostpocalypse-master.flac", title: "Ghostpocalypse - 7 Master", out: "maestro.chart.json", analysis: { tempoHint: 160 }, requests: maestroRequests },
 };
 
-const id = process.argv[2] ?? "lich";
+const id = process.argv[2] ?? "star";
 const encounter = ENCOUNTERS[id];
 if (!encounter) throw new Error(`unknown boss "${id}"; expected ${Object.keys(ENCOUNTERS).join(" or ")}`);
 

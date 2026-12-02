@@ -1,5 +1,5 @@
 ---
-name: The Drum Lich
+name: The Drum Star
 description: A rhythm boss fight in flat shapes. Purple is danger, orange is you, the beat moves everything.
 colors:
   ink: "#0c0814"
@@ -126,7 +126,7 @@ components:
     padding: "20px"
 ---
 
-# Design System: The Drum Lich
+# Design System: The Drum Star
 
 ## Overview
 
@@ -172,14 +172,14 @@ A violet-black ground carrying exactly two hues, one per side of the fight.
 **Character:** Unbounded's wide heavy forms carry every word the player reads at speed. Martian Mono carries every number that changes, with tabular figures so nothing jitters.
 
 ### Hierarchy
-- **Display** (800, fluid up to 88px, 0.92): the title, "The Drum Lich". 40px below 860px.
+- **Display** (800, fluid up to 88px, 0.92): the title, "The Drum Star". 40px below 860px.
 - **Banner** (800, fluid up to 80px, 0.9, uppercase): VICTORY or DEFEATED. 40px below 860px.
 - **Grade** (900, 160px, 0.8): the stamped letter on a win, with its plus or minus as a superscript at 0.42em. 96px below 860px.
 - **Countdown** (800, 120 arena units): 3, 2, 1, FIGHT on the canvas.
 - **HUD number** (800, 72 arena units): the damage counter beside the boss. The `+N` chips are the same face at 24 units and the combo at 34 units.
 - **Verdict** (800, 30 arena units): ON TIME, EARLY, LATE, MISS, with the signed error under it in Martian Mono 500 at 13 units.
 - **Stat** (800, 34px): end-scene tally numbers; the damage dealt is 44px.
-- **HUD label** (700, 10 to 14 units, tracked 0.08em, uppercase): THE DRUM LICH, DMG, YOU, COMBO, and the tally labels in HTML.
+- **HUD label** (700, 10 to 14 units, tracked 0.08em, uppercase): THE DRUM STAR, DMG, YOU, COMBO, and the tally labels in HTML.
 - **Label** (600, 13px): buttons. The go button is 800 at 18px, uppercase, tracked 0.04em.
 - **Body** (400, 15px, 1.5): the lede (16px, 36ch), help text and fine print.
 - **Numbers** (Martian Mono 500, 10 to 13px, tabular): the song clock, `hp / max`, sliders, inputs, tables and the song plate meta.
@@ -194,7 +194,7 @@ Canvas sizes are design sizes multiplied by the arena scale (`min(width, height)
 - The canvas fills the viewport. The boss sits at 24% of the height with a radius of 10% of the short side; the player block sits at 60%.
 - Attack lanes are 62 units wide and run from each screen edge to just short of the block.
 - A song-progress line runs along the very top: a purple track at 0.2 alpha, 3 units thick (at least 2px), filled in solid purple as the song plays.
-- The nameplate "THE DRUM LICH" sits top centre with a short purple bar under it and the song clock under that during a fight.
+- The nameplate "THE DRUM STAR" sits top centre with a short purple bar under it and the song clock under that during a fight.
 - The boss has no health bar. Its damage counter sits to the right of the orbiting squares, centred on the boss's height, with DMG above it. `+N` chips rise from just outside the boss's lower-right spikes, alternating between two columns.
 - The player health bar runs along the bottom, 8 units thick, inset 28 units, with YOU at its left and `hp / max` at its right.
 - The combo sits on the diagonal above-left of the player and the judgement on the diagonal below-right, where no lane runs. The countdown sits centred between the boss and the player.

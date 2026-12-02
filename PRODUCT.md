@@ -10,13 +10,13 @@ web
 
 ## Users
 
-- **Players** of The Drum Lich and Night Lanes: rhythm-game players on a desktop keyboard who want a hit that feels on time to score on time on their own setup.
+- **Players** of The Drum Star and Night Lanes: rhythm-game players on a desktop keyboard who want a hit that feels on time to score on time on their own setup.
 - **Creators** recording directional attacks and lane charts against a specific recording.
 - **Developers** building keyboard rhythm games with shared timing, chart and scoring code.
 
 ## Product Purpose
 
-A reusable browser rhythm engine. A chart travels with the recording it was authored against; each player's calibration travels with their setup. The Drum Lich and Night Lanes demonstrate the same engine through directional combat and seven-lane score play.
+A reusable browser rhythm engine. A chart travels with the recording it was authored against; each player's calibration travels with their setup. The Drum Star and Night Lanes demonstrate the same engine through directional combat and seven-lane score play.
 
 ## Positioning
 
