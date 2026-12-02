@@ -1,6 +1,6 @@
 ---
-name: The Drum Lich
-description: A rhythm boss fight in flat shapes. Each boss has one danger colour (purple for the Drum Lich, green for the Phantom Maestro), orange is you, the beat moves everything.
+name: The Drum Star
+description: A rhythm boss fight in flat shapes. Each boss has one danger colour (purple for the Drum Star, green for the Phantom Maestro), orange is you, the beat moves everything.
 colors:
   ink: "#0c0814"
   ink-2: "#150e22"
@@ -134,17 +134,17 @@ components:
     padding: "20px"
 ---
 
-# Design System: The Drum Lich
+# Design System: The Drum Star
 
 <!-- impeccable:design-map -->
-Name: The Drum Lich
+Name: The Drum Star
 Colors: primary: danger-purple #8f45ff; secondary: player-orange #ff8a1f; neutral: ink #0c0814; primary: danger-purple-hi #c3a0ff; secondary: player-orange-hi #ffa954; neutral: ink-2 #150e22 (+4 more in the sidecar)
 Fonts: Unbounded (display, banner, grade, countdown, hud-number, verdict, stat, hud-label, label); system-ui (body); Martian Mono (numbers)
 Radius: key 3px, block 4px, sheet 8px
 North Star: "The song is the boss"
 Rules:
 - The Two Sides Rule. The boss's danger colour belongs to the boss and orange to the player, on every boss.
-- One Palette Per Boss. The Drum Lich is purple on violet black; the Phantom Maestro is green on green black. `data-boss` on `<html>` swaps the CSS tokens and `src/bosses.ts` holds each theme for the canvas. Orange never changes.
+- One Palette Per Boss. The Drum Star is purple on violet black; the Phantom Maestro is green on green black. `data-boss` on `<html>` swaps the CSS tokens and `src/bosses.ts` holds each theme for the canvas. Orange never changes.
 - The Steady Digits Rule. A number that changes is drawn with tabular figures: `font-variant-numeric: tabular-nums` in HTML, and every digit in a "0"-wide cell on the canvas.
 - The Flat Fill Rule. Every arena shape is a solid fill.
 Elevation:

@@ -1,5 +1,5 @@
 // The Phantom Maestro: a floating ghost conductor in flat shapes. Every shape is a function of
-// song time and the attacks at that time, like the Drum Lich in render.ts.
+// song time and the attacks at that time, like the Drum Star in render.ts.
 import type { Theme } from "./bosses.ts";
 import type { Attack } from "./visuals.ts";
 

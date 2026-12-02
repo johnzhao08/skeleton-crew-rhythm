@@ -3,7 +3,7 @@ import type { Score } from "@skeleton-crew/game";
 import { PLAYER_ORANGE, type BossDef, type Theme } from "./bosses.ts";
 import type { Direction } from "./game.ts";
 import { drawMaestro, drawMaestroDeath, drawWispGhost } from "./maestro.ts";
-import { roamAt, attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, idleFloat, launchAt, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
+import { attacksAt, beatPulse, bossClock, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, launchAt, maestroSpot, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -297,7 +297,7 @@ function drawShock(g: CanvasRenderingContext2D, G: Geometry, dir: Direction, ori
   g.restore();
 }
 
-/** The Drum Lich: a spiked purple star with one eye, breathing on the beat. */
+/** The Drum Star: a spiked purple star with one eye, breathing on the beat. */
 /**
  * The boss's death: it seizes and flashes bone, then bursts into its spikes,
  * which fly out and fade, while two purple rings blow outward.
@@ -559,24 +559,15 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const base = { w, h, px: w / 2, py: h * 0.6, br: Math.min(w, h) * 0.1 };
   const moves = movesFor(v.timeline);
   const body = bossBody(base, moves, v.t, v.reducedMotion);
-  // The maestro drifts about in quiet stretches; idleFloat is 0 whenever an attack is on, so lanes start at its station.
-  // Song time stands still outside a fight, so the menu and title float on `idleClock` instead; nothing is judged there.
-  const float = v.boss.id === "maestro" && !v.outro ? idleFloat(v.timeline, v.timeline ? v.t : (v.idleClock ?? v.t)) : { amount: 0, x: 0, y: 0 };
-  const drift = v.reducedMotion ? 0.3 : 1;
-  body.x += float.x * 0.9 * base.br * drift;
-  body.y += float.y * 0.6 * base.br * drift;
-  // In a fight's long quiet stretches the maestro roams the whole screen around the player. It leaves and
-  // returns along an arc around the player (angle and distance blended), so it never passes through them.
-  const roam = v.boss.id === "maestro" && !v.outro && !v.reducedMotion ? roamAt(v.timeline, v.t, { w, h, px: base.px, py: base.py, keepOut: base.br * 1.6 + 40 * s, margin: base.br * 1.1, bottom: base.br * 1.2 + 70 * s }) : null;
-  if (roam && roam.amount > 0) {
-    const a0 = Math.atan2(body.y - base.py, body.x - base.px);
-    const r0 = Math.hypot(body.x - base.px, body.y - base.py);
-    const a1 = Math.atan2(roam.y - base.py, roam.x - base.px);
-    const r1 = Math.hypot(roam.x - base.px, roam.y - base.py);
-    const a = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * roam.amount;
-    const r = r0 + (r1 - r0) * roam.amount;
-    body.x = base.px + Math.cos(a) * r;
-    body.y = base.py + Math.sin(a) * r;
+  // The maestro drifts about in quiet stretches and roams the whole screen in long ones (see maestroSpot).
+  // Its spot is a function of song time alone, so in the outro, with song time frozen, it bursts where it floated to.
+  const clock = bossClock(v.timeline, v.t, v.idleClock);
+  let sway = 0;
+  if (v.boss.id === "maestro") {
+    const spot = maestroSpot(body, v.timeline, v.t, { area: { w, h, px: base.px, py: base.py, keepOut: base.br * 1.6 + 40 * s, margin: base.br * 1.1, bottom: base.br * 1.2 + 70 * s }, br: base.br, reducedMotion: v.reducedMotion, idleClock: v.idleClock });
+    body.x = spot.x;
+    body.y = spot.y;
+    sway = spot.sway;
   }
   const G: Geometry = { ...base, s, half: 19 * s, lane: 62 * s, bx: body.x, by: body.y, topY: station(base, "up")[1], dpr };
   const pulse = beatPulse(v.grid, v.t) * (v.reducedMotion ? 0.4 : 1);
@@ -618,9 +609,10 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     g.rotate(body.angle);
     g.scale(body.stretch, 1 / body.stretch);
     g.rotate(-body.angle);
-    if (float.amount) g.rotate(float.x * 0.12 * drift);
+    if (sway) g.rotate(sway);
     const look = Math.hypot(G.px - G.bx, G.py - G.by) || 1;
-    drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, v, attacks, pulse);
+    // The body spins and sways on bossClock, so it keeps moving on the menu and title too.
+    drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, { ...v, t: clock }, attacks, pulse);
     g.restore();
   }
 

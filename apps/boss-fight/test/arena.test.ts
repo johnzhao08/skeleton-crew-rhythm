@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FIGHT, type Direction } from "../src/game.ts";
 import type { Score } from "@skeleton-crew/game";
 import bundled from "../src/encounter.chart.json" with { type: "json" };
-import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, damageTaken, edgeWave, fightGrade, launchAt, MERGE, OUTRO_MS, outroProgress, piecesAt, shards, splitFor, spring, WAVE_LIFE, wavesAt } from "../src/visuals.ts";
+import { attacksAt, beatPulse, bossClock, bossMoves, bossPlace, bossSplits, damageTaken, edgeWave, fightGrade, launchAt, MERGE, OUTRO_MS, outroProgress, piecesAt, shards, splitFor, spring, WAVE_LIFE, wavesAt } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
 const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
@@ -335,5 +335,22 @@ describe("the boss splits to warn in time", () => {
       checked++;
     }
     expect(checked).toBe(88);
+  });
+});
+
+describe("bossClock", () => {
+  const tl = new CueTimeline(FIGHT.load(withSlams(base(), [["o1", "left"]])).compiled.cues);
+
+  it("runs on song time during a fight or take, whatever the wall clock says", () => {
+    expect(bossClock(tl, 12.3, 900)).toBe(12.3);
+  });
+
+  it("runs on the wall clock on the menu and title, where song time stands still", () => {
+    expect(bossClock(null, 4, 900)).toBe(900);
+    expect(bossClock(null, 4, 901.5)).toBe(901.5);
+  });
+
+  it("falls back to song time when no wall clock is given", () => {
+    expect(bossClock(null, 4)).toBe(4);
   });
 });
