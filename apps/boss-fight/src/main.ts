@@ -2,17 +2,16 @@
 // the engine (Calibrator, PlaySession, compareHitch), the editor (AuthoringSession)
 // and the fight's game settings (src/game.ts). This file only draws and forwards input.
 import { Calibrator, compareHitch, CueTimeline, inputSongTime, InterruptionWatcher, matchRecording, PlaySession, RhythmRuntime, scheduleClick, visualSongTime, type Chart, type Judgement, type Verdict } from "@skeleton-crew/engine";
-import { AuthoringSession, fetchTrack, importChart, openTrack, trackFor, type Track } from "@skeleton-crew/editor";
+import { AuthoringSession, fetchTrack, openTrack, trackFor, type Track } from "@skeleton-crew/editor";
 import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import { AUTHOR_SONGS, BOSSES, bossById, defaultAuthorSong, type AuthorSong, type BossDef, type SongInfo } from "./bosses.ts";
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
 import { authorControls, cardClick, MENU_CARDS, menuStep, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
-import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
+import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
-const fmt = (t: number, d = 3) => (Number.isFinite(t) ? t.toFixed(d) : "—");
 
 const ctx = new AudioContext({ latencyHint: "interactive" });
 const runtime = new RhythmRuntime(ctx, { judgement: { keyLanes: FIGHT.keyLanes }, interruptions: new InterruptionWatcher({ document, ctx }), pauseOnInterrupt: true });
@@ -129,11 +128,9 @@ function selectBoss(b: BossDef): void {
   $("lede").textContent = `Survive to the end of the song. Each parry reflects its slam onto the ${b.name.split(" ").at(-1)!.toLowerCase()}, and the damage you reflect is your score.`;
   $("artist").textContent = b.song.artist;
   $("jacket").innerHTML = cardOf(b.id).querySelector("svg")!.innerHTML;
-  $("title-credit").replaceChildren(...credit(b.song));
   song = current = timeline = score = using = null;
   $("song-title").textContent = b.song.title;
   $("slam-count").textContent = "—";
-  $("chart-info").textContent = "";
   button("start").disabled = true;
   $("status").textContent = "Loading the song…";
   refreshAuthor();
@@ -200,7 +197,6 @@ for (const b of BOSSES) {
   field("song").textContent = b.song.title;
   field("artist").textContent = b.song.artist;
   field("meta").textContent = `${n} slams · ${bpm} BPM · ${bpm >= 140 ? "fast" : "steady"}`;
-  field("credit").replaceChildren(...credit(b.song));
 }
 $("music-credits").replaceChildren(...BOSSES.flatMap((b, i) => [i ? document.createElement("br") : "", "Music: ", ...credit(b.song)]));
 // The author screen stays put while it waits, so a take cannot start behind the menu.
@@ -223,26 +219,9 @@ function useChart(chart: Chart, source: string): void {
   score = FIGHT.newScore(next.notes.map(FIGHT.damage));
   $("slam-count").textContent = String(next.notes.length);
   $("song-title").textContent = chart.title ?? chart.recording.name;
-  $("chart-info").textContent = `${source} · ${chart.title ?? chart.recording.name} · ${next.notes.length} slams · first slam at ${fmt(next.notes[0]!.start)} s in the recording`;
   button("start").disabled = false;
 }
 
-$<HTMLInputElement>("chart-file").onchange = async (e) => {
-  const input = e.target as HTMLInputElement;
-  const f = input.files?.[0];
-  input.value = "";
-  const b = boss;
-  const s = song;
-  if (!f || play.active || !s) return;
-  try {
-    const text = await f.text();
-    // A boss change during the read would put this chart on the wrong boss.
-    if (boss !== b || song !== s) return;
-    useChart(importChart(text, s.recording).chart, f.name);
-  } catch (err) {
-    notice(`Could not read ${f.name}: ${(err as Error).message}`);
-  }
-};
 
 // ---------- Fight ----------
 async function startFight(): Promise<void> {
@@ -277,8 +256,6 @@ async function beginFight(current: Song): Promise<void> {
   outro = null;
   if (outroTimer) clearTimeout(outroTimer);
   cancelAnimationFrame(countUp);
-  $("results").querySelector("tbody")!.replaceChildren();
-  $("results-empty").hidden = false;
   $("outcome").textContent = "";
   $("end-announce").textContent = "";
   navigate("start");
@@ -319,7 +296,6 @@ function endFight(reason: "ended" | "stopped"): void {
   $("outcome").textContent = o === "won" ? `You survived the song. ${boss.name} falls.` : o === "lost" ? "You shattered before the song ended." : "Nothing was decided. Start again when you are ready.";
   renderGrade(fightGrade(score));
   renderTally();
-  renderResults();
   if (o === "won" || o === "lost") {
     outro = { kind: o, startMs: performance.now() };
     outroTimer = setTimeout(showEnd, OUTRO_MS + 150);
@@ -405,26 +381,6 @@ function announceEnd(dealt: number, max: number): void {
   const spokenGrade = grade ? ` Grade ${grade[0]}${grade[1] === "-" ? " minus" : grade[1] === "+" ? " plus" : ""}.` : "";
   const word = o === "won" ? "Victory." : o === "lost" ? "Defeated." : "Fight stopped.";
   $("end-announce").textContent = `${word}${spokenGrade} ${dealt} of ${max} damage reflected.`;
-}
-
-function renderResults(): void {
-  $("results-empty").hidden = true;
-  $("results").querySelector("tbody")!.replaceChildren(
-    ...(current?.notes ?? []).map((slam) => {
-      const row = rows.get(slam.id);
-      const e = row?.event;
-      const effect = !e || (e.foeDamage === 0 && e.playerDamage === 0) ? "" : e.playerDamage ? `you −${e.playerDamage}` : `boss −${e.foeDamage}`;
-      const tr = document.createElement("tr");
-      const cells: [string, string?][] = [[slam.id], [slamDirection(slam) ?? "any"], [fmt(slam.start)], [row?.j.verdict ?? "—", row ? `v-${row.j.verdict}` : undefined], [row && !Number.isNaN(row.j.errorMs) ? row.j.errorMs.toFixed(1) : "—"], [effect]];
-      for (const [text, cls] of cells) {
-        const td = document.createElement("td");
-        td.textContent = text;
-        if (cls) td.className = cls;
-        tr.append(td);
-      }
-      return tr;
-    }),
-  );
 }
 
 runtime.on("ended", () => (author.recording ? finishTake() : endFight("ended")));
@@ -773,7 +729,6 @@ function frame(): void {
   if (latest) feedback = { text: feedbackText(latest), verdict: latest.verdict, at: f.visual };
   for (const j of updated) verdicts.set(j.targetId, j.verdict);
   for (const j of finals) scoreJudgement(j);
-  if (finals.length) renderResults();
   if (play.active && score?.outcome === "lost") endFight("ended");
   // A stopped fight freezes song time: drop its frozen lanes and verdict behind the end screen.
   const live = play.active || author.recording || outro !== null;
