@@ -4,8 +4,8 @@ A TypeScript template for browser rhythm games. It judges each keypress against 
 
 | Play in your browser | Keyboard controls |
 | --- | --- |
-| [The Drum Star](https://johnzhao08.github.io/skeleton-crew-rhythm/boss-fight/) | Parry with the arrows or WASD. Survive the final beat, then replay your inputs with a simulated frame hitch. |
-| [Night Lanes](https://johnzhao08.github.io/skeleton-crew-rhythm/lane-game/) | Play taps and holds with S D F Space J K L. |
+| [Boss fights](https://johnzhao08.github.io/skeleton-crew-rhythm/boss-fight/): the Drum Star and the Phantom Maestro | Parry with the arrows or WASD. Survive the final beat, then replay your inputs with a simulated frame hitch. |
+| [Night Lanes](https://johnzhao08.github.io/skeleton-crew-rhythm/lane-game/) | Play taps and holds with S D F Space J K L on two bundled songs, or pick **Custom** to record a chart for your own audio file. |
 | [Two-key starter](https://johnzhao08.github.io/skeleton-crew-rhythm/starter/) | Play with F and J. [Change a grade window](apps/starter/README.md) to see how the same press scores differently. |
 
 [Judge walkthrough and Kiro write-up](docs/submission.md) · [Project brief](docs/skeleton-crew-project-brief.md)
@@ -15,8 +15,8 @@ A TypeScript template for browser rhythm games. It judges each keypress against 
 | `packages/engine` | The skeleton's engine: audio analysis, beat grid, charts, cue timeline, clock, judgement, calibration. |
 | `packages/editor` | The skeleton's headless cue editor: app plugins, snapping, tap recording, marker audition, chart import and export. No UI. |
 | `packages/game` | The skeleton's game settings: lanes and key mapping, note types, grade windows, health or points scoring, ranks and auto-charting. `defineGame(settings)` turns them into cue kinds, an editor plugin and scoring. |
-| `apps/boss-fight` | The rhythm boss fight: calibration, parries judged by timestamp, health rules ([guide](apps/boss-fight/README.md)). |
-| `apps/lane-game` | Night Lanes, a seven-lane game in the style of BanG Dream: taps, holds, grades and combo ([guide](apps/lane-game/README.md)). |
+| `apps/boss-fight` | Two rhythm boss fights, the Drum Star and the Phantom Maestro: calibration, parries judged by timestamp, health rules ([guide](apps/boss-fight/README.md)). |
+| `apps/lane-game` | Night Lanes, a seven-lane game in the style of BanG Dream: taps, holds, grades and combo on two bundled songs, plus a Custom card for recording a chart to your own audio file ([guide](apps/lane-game/README.md)). |
 | `apps/starter` | The smallest game on the skeleton: a chart, audio, two keys and grades. Copy it to start a new game ([guide](apps/starter/README.md)). |
 | `docs/` | Brief and research. |
 
