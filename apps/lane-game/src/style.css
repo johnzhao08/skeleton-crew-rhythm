@@ -78,6 +78,8 @@ button.go { background: var(--pink); border-color: var(--pink); color: var(--ink
 button.go:hover:not(:disabled) { background: var(--pink-hover); border-color: var(--pink-hover); }
 button.ghost { background: color-mix(in srgb, var(--ground) 55%, transparent); border-color: color-mix(in srgb, var(--mute) 40%, transparent); padding: 8px 12px; font-size: 14px; }
 .file input { display: none; }
+.file input.sr-only { display: block; }
+.file:has(input:disabled) { opacity: 0.4; cursor: default; border-color: var(--divider); }
 kbd {
   display: inline-grid;
   place-items: center;
@@ -142,7 +144,7 @@ button.ghost kbd { color: var(--mute); }
 .song-title { font: 800 40px/1 var(--display); }
 .song-artist { font-size: 17px; color: var(--mute); }
 .meta { display: flex; gap: 28px; flex-wrap: wrap; }
-.meta dt, .res-line dt { font: 600 12px/1 var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); }
+.meta dt, .res-line dt, .part-label { font: 600 12px/1 var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); }
 .meta dd { font: 800 26px/1.1 var(--display); margin-top: 4px; }
 .keys { display: flex; gap: 6px; }
 .keys kbd { min-width: 40px; height: 40px; font-size: 18px; border-radius: 7px; }
@@ -150,6 +152,13 @@ button.ghost kbd { color: var(--mute); }
 button.play { align-self: flex-start; font-size: 30px; letter-spacing: 0.08em; padding: 16px 26px 16px 32px; border-radius: 10px; }
 button.play kbd { font-size: 13px; padding: 4px 8px; margin-left: 14px; vertical-align: 4px; }
 .credit { margin-top: -4px; }
+
+/* ---------- Custom: the player's own song ---------- */
+.custom { max-height: calc(100vh - 32px); overflow: auto; }
+.part { display: flex; flex-direction: column; gap: 8px; }
+.part .row { margin-top: 0; }
+button.swatch { display: flex; align-items: center; gap: 6px; background: var(--panel); }
+button.swatch[aria-checked="true"] { border-color: var(--pink); }
 
 /* ---------- Menu: song select ---------- */
 .menu {
@@ -167,6 +176,7 @@ button.song-pick {
   border: 1px solid var(--divider); border-radius: 16px;
   transition: border-color 120ms, transform 160ms var(--ease-out);
 }
+button.song-pick.custom-pick { border: 1.5px dashed var(--mute); }
 button.song-pick:hover, button.song-pick:focus-visible { border-color: var(--pink); transform: translateY(-2px); }
 .pick-jacket { width: 180px; height: 180px; border-radius: 10px; margin-bottom: 8px; }
 .pick-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -174,10 +184,10 @@ button.song-pick:hover, button.song-pick:focus-visible { border-color: var(--pin
 .pick-artist { font-size: 15px; color: var(--mute); }
 .pick-meta { font: 600 14px/1.2 var(--display); letter-spacing: 0.06em; text-transform: uppercase; }
 .pick-theme { display: flex; align-items: center; gap: 6px; font: 600 12px/1 var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); margin-top: 4px; }
-.pick-theme i { width: 10px; height: 10px; border-radius: 50%; background: var(--pink); }
-.pick-theme i:first-child { margin-left: 4px; }
-.pick-theme i:nth-child(2) { background: var(--cyan); }
-.pick-theme i:nth-child(3) { background: var(--gold); }
+.pick-theme i, .swatch i { width: 10px; height: 10px; border-radius: 50%; background: var(--pink); }
+.pick-theme i:first-child, .swatch i:first-child { margin-left: 4px; }
+.pick-theme i:nth-child(2), .swatch i:nth-child(2) { background: var(--cyan); }
+.pick-theme i:nth-child(3), .swatch i:nth-child(3) { background: var(--gold); }
 
 /* ---------- Results scene ---------- */
 .results {
