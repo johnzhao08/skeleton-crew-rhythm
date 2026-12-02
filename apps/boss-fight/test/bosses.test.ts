@@ -2,7 +2,7 @@ import type { Chart } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
 import { FIGHT } from "../src/game.ts";
 import bundled from "../src/encounter.chart.json" with { type: "json" };
-import { BOSSES, PLAYER_ORANGE, bossById, type BossDef, type Theme } from "../src/bosses.ts";
+import { AUTHOR_SONGS, BOSSES, PLAYER_ORANGE, bossById, defaultAuthorSong, type BossDef, type Theme } from "../src/bosses.ts";
 
 const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 
@@ -149,5 +149,38 @@ describe("maestro encounter", () => {
     const median = gaps[Math.floor(gaps.length / 2)]!;
     expect(median).toBeGreaterThanOrEqual(0.35);
     expect(median).toBeLessThanOrEqual(0.4);
+  });
+});
+
+describe("AUTHOR_SONGS", () => {
+  it("offers the lich's song, then the maestro's song, then a custom upload", () => {
+    expect(AUTHOR_SONGS).toEqual([
+      { id: "lich", song: boss("lich").song },
+      { id: "maestro", song: boss("maestro").song },
+      { id: "custom" },
+    ]);
+  });
+
+  it("gives each bundled entry exactly that boss's SongInfo", () => {
+    for (const b of BOSSES) {
+      const entry = AUTHOR_SONGS.find((s) => s.id === b.id);
+      expect(entry && "song" in entry ? entry.song : undefined, b.id).toBe(b.song);
+    }
+  });
+
+  it("gives the custom entry no bundled song", () => {
+    expect(AUTHOR_SONGS[2]).toEqual({ id: "custom" });
+    expect(AUTHOR_SONGS[2]).not.toHaveProperty("song");
+  });
+});
+
+describe("defaultAuthorSong", () => {
+  it("returns each boss's own song id", () => {
+    expect(defaultAuthorSong("lich")).toBe("lich");
+    expect(defaultAuthorSong("maestro")).toBe("maestro");
+  });
+
+  it("returns an id that is in AUTHOR_SONGS", () => {
+    for (const b of BOSSES) expect(AUTHOR_SONGS.map((s) => s.id)).toContain(defaultAuthorSong(b.id));
   });
 });
