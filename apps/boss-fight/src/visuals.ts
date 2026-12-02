@@ -682,3 +682,10 @@ export function shockFronts(f: number, count = 3): number[] {
   const lead = clamp01(f);
   return Array.from({ length: count }, (_, i) => Math.max(0, lead - i * SHOCK_GAP));
 }
+
+/**
+ * The clock the boss's own motion (spin, orbit, ghost sway) runs on. In a fight or take that is
+ * song time. On the menu and title there is no timeline and song time stands still, so the boss
+ * idles on the wall clock instead; nothing is judged there.
+ */
+export const bossClock = (timeline: CueTimeline | null, t: number, idleClock?: number): number => (timeline ? t : (idleClock ?? t));
