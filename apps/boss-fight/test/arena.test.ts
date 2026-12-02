@@ -3,7 +3,8 @@ import { createChart, CueTimeline, type Chart, type Marker } from "@skeleton-cre
 import { describe, expect, it } from "vitest";
 import { FIGHT, type Direction } from "../src/game.ts";
 import type { Score } from "@skeleton-crew/game";
-import { attacksAt, beatPulse, bossMoves, bossPlace, damageTaken, edgeWave, fightGrade, launchAt, OUTRO_MS, outroProgress, shards, spring, WAVE_LIFE, wavesAt } from "../src/visuals.ts";
+import bundled from "../src/encounter.chart.json" with { type: "json" };
+import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, damageTaken, edgeWave, fightGrade, launchAt, MERGE, OUTRO_MS, outroProgress, piecesAt, shards, splitFor, spring, WAVE_LIFE, wavesAt } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
 const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
@@ -258,5 +259,81 @@ describe("attacks launch from the boss", () => {
 
   it("always launch before the slam, so the attack still reaches the player on the beat", () => {
     for (const t of [11.2, 11.75, 12.9, 13.6]) for (const a of attacksAt(fight, t)) expect(launchAt(moves, a)).toBeLessThan(a.at);
+  });
+});
+
+describe("the boss splits to warn in time", () => {
+  const moves = bossMoves(fight);
+  const windupOf = (t: number, id: string) => attacksAt(fight, t).find((a) => a.id === id)!;
+
+  it("sends a piece the moment the warning starts when the boss would land too late to give a fair warning", () => {
+    // The right slam (12.5 s) warns from 11.5 s, but the boss only lands on the right at about 12.3 s.
+    const split = splitFor(moves, windupOf(11.75, "slam2"))!;
+    expect(split.side).toBe("right");
+    expect(split.leaveAt).toBeCloseTo(11.5, 6);
+    expect(split.landAt).toBeCloseTo(11.75, 6); // a quarter of the 1 s windup
+    expect(split.slamAt).toBeCloseTo(12.5, 6);
+    // It rejoins the boss when the boss itself lands on the right, before the slam.
+    const toRight = moves[1]!;
+    expect(split.mergeAt).toBeCloseTo(toRight.at + toRight.dur, 6);
+    expect(split.mergeAt).toBeGreaterThan(split.landAt);
+    expect(split.mergeAt).toBeLessThan(split.slamAt);
+  });
+
+  it("does not split when the boss is already there or its own hop leaves a fair warning", () => {
+    expect(splitFor(moves, windupOf(13, "slam3"))).toBeNull(); // the boss stands on the right
+    expect(splitFor(moves, windupOf(11.75, "slam1"))).toBeNull(); // the boss hops left as the warning starts
+  });
+
+  it("does not split for an attack that comes in from the screen edge", () => {
+    const both = tl([["o1", "left"], ["o1", "right"]]);
+    expect(bossSplits(both, bossMoves(both))).toEqual([]);
+  });
+
+  it("lists every split in slam order", () => {
+    // The up slam (14 s) warns from 13 s, but the boss only leaves the right when its slam strikes at 13.5 s.
+    expect(bossSplits(fight, moves).map((s) => [s.side, s.slamAt])).toEqual([
+      ["right", expect.closeTo(12.5, 6)],
+      ["up", expect.closeTo(14, 6)],
+    ]);
+  });
+
+  it("places each piece from song time alone: flying out, resting, merging, then gone", () => {
+    const splits = bossSplits(fight, moves);
+    const s = splits[0]!;
+    expect(piecesAt(splits, s.leaveAt - 0.01)).toEqual([]);
+    const fly = piecesAt(splits, (s.leaveAt + s.landAt) / 2)[0]!;
+    expect(fly.state).toBe("fly");
+    expect(fly.k).toBeCloseTo(0.5, 6);
+    expect(piecesAt(splits, s.landAt + 0.05)[0]).toMatchObject({ side: "right", state: "rest" });
+    const merge = piecesAt(splits, s.mergeAt + MERGE / 2)[0]!;
+    expect(merge.state).toBe("merge");
+    expect(merge.k).toBeCloseTo(0.5, 6);
+    expect(piecesAt(splits, s.mergeAt + MERGE + 0.01)).toEqual([]);
+    piecesAt(splits, 20);
+    expect(piecesAt(splits, (s.leaveAt + s.landAt) / 2)[0]).toEqual(fly);
+  });
+
+  it("launches a split attack from the piece once it lands, and sends its edge wave then", () => {
+    const a = windupOf(11.75, "slam2");
+    const split = splitFor(moves, a)!;
+    expect(launchAt(moves, a, true)).toBeCloseTo(split.landAt, 6);
+    // Without splitting the boss throws it, as before.
+    expect(launchAt(moves, a)).toBeCloseTo(split.mergeAt, 6);
+    const right = (t: number) => wavesAt(fight, moves, t, true).filter((w) => w.side === "right").map((w) => w.age);
+    expect(right(split.landAt + 0.05)).toEqual([expect.closeTo(0.05, 6)]);
+  });
+
+  it("gives every attack in the bundled encounter at least 60% of its windup to travel to the player", () => {
+    const enc = FIGHT.load(bundled as Chart);
+    const timeline = new CueTimeline(enc.compiled.cues);
+    const m = bossMoves(timeline);
+    let checked = 0;
+    for (const slam of timeline.cues.filter((c) => c.kind === "slam")) {
+      const a = attacksAt(timeline, slam.start - 1e-6).find((x) => x.id === slam.id)!;
+      expect(a.at - launchAt(m, a, true)).toBeGreaterThanOrEqual(0.6 * (a.at - a.from) - 1e-9);
+      checked++;
+    }
+    expect(checked).toBe(88);
   });
 });
