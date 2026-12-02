@@ -42,7 +42,7 @@ export const PLAYER_ORANGE = "#ff8a1f";
 export const BOSSES: readonly BossDef[] = [
   {
     id: "lich",
-    name: "The Drum Lich",
+    name: "The Drum Star",
     theme: { ink: "#0c0814", ink2: "#150e22", ink3: "#1f1531", line: "#3a2a58", danger: "#8f45ff", dangerHi: "#c3a0ff", bone: "#f3ecff", mute: "#b1a3cc" },
     song: {
       file: "music/the-9th-circle.flac",
