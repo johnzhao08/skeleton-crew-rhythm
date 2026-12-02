@@ -225,7 +225,6 @@ function useChart(chart: Chart, source: string): void {
   $("song-title").textContent = chart.title ?? chart.recording.name;
   $("chart-info").textContent = `${source} · ${chart.title ?? chart.recording.name} · ${next.notes.length} slams · first slam at ${fmt(next.notes[0]!.start)} s in the recording`;
   button("start").disabled = false;
-  button("chart-default").disabled = source === "bundled encounter";
 }
 
 $<HTMLInputElement>("chart-file").onchange = async (e) => {
@@ -244,7 +243,6 @@ $<HTMLInputElement>("chart-file").onchange = async (e) => {
     notice(`Could not read ${f.name}: ${(err as Error).message}`);
   }
 };
-$("chart-default").onclick = () => void (!play.active && useChart(boss.chart, "bundled encounter"));
 
 // ---------- Fight ----------
 async function startFight(): Promise<void> {
