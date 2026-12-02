@@ -32,6 +32,13 @@ let custom: Track | null = null;
 let authorSong: AuthorSong["id"] = defaultAuthorSong(boss.id);
 let authorTrack: Track | null = null;
 let current: Song | null = null;
+/** The chart behind `current` and where it came from ("bundled encounter", "authored chart" or a file name). */
+let using: { chart: Chart; source: string } | null = null;
+/** True while the author screen waits on an analysis, a take's start or an upload's decode. */
+let pending = false;
+/** Counts uploads, so only the latest one commits, and the user's song picks, so an upload does not override one. */
+let uploadGen = 0;
+let songPicks = 0;
 let timeline: CueTimeline | null = null;
 let score: Score | null = null;
 const rows = new Map<string, { j: Judgement; event?: ScoreEvent }>();
@@ -123,7 +130,7 @@ function selectBoss(b: BossDef): void {
   $("artist").textContent = b.song.artist;
   $("jacket").innerHTML = cardOf(b.id).querySelector("svg")!.innerHTML;
   $("title-credit").replaceChildren(...credit(b.song));
-  song = current = timeline = score = null;
+  song = current = timeline = score = using = null;
   $("song-title").textContent = b.song.title;
   $("slam-count").textContent = "—";
   $("chart-info").textContent = "";
@@ -134,7 +141,8 @@ function selectBoss(b: BossDef): void {
     .then((t) => {
       if (boss !== b) return;
       song = t;
-      useChart(b.chart, "bundled encounter");
+      // A draft already in use past the menu and title (on the author screen or in its fight) stays in use.
+      if (using?.source !== "authored chart" || screen === "menu" || screen === "title") useChart(b.chart, "bundled encounter");
       showStatus();
       refreshAuthor();
     })
@@ -155,7 +163,16 @@ function selectCard(id: string): void {
 function enter(id: string): void {
   if (screen !== "menu" || play.active || author.recording) return;
   if (id === "author") return enterAuthor();
-  selectBoss(bossById(id)!);
+  const b = bossById(id)!;
+  selectBoss(b);
+  // A boss card fights its bundled encounter: only "Fight this chart" fights the draft.
+  if (!using || using.source === "authored chart") {
+    if (song) useChart(b.chart, "bundled encounter");
+    else {
+      current = timeline = score = using = null;
+      button("start").disabled = true;
+    }
+  }
   navigate("choose");
   button("start").focus({ preventScroll: true });
 }
@@ -186,19 +203,21 @@ for (const b of BOSSES) {
   field("credit").replaceChildren(...credit(b.song));
 }
 $("music-credits").replaceChildren(...BOSSES.flatMap((b, i) => [i ? document.createElement("br") : "", "Music: ", ...credit(b.song)]));
-for (const el of document.querySelectorAll<HTMLElement>(".to-menu")) el.onclick = () => navigate("back");
+// The author screen stays put while it waits, so a take cannot start behind the menu.
+for (const el of document.querySelectorAll<HTMLElement>(".to-menu")) el.onclick = () => (screen === "author" && pending ? undefined : navigate("back"));
 
 // ---------- Chart ----------
 function useChart(chart: Chart, source: string): void {
   const next = FIGHT.load(chart);
   if (!next.ok || !next.notes.length) return notice(`Cannot fight this chart (${source}): ${next.errors.slice(0, 3).join("; ") || "it has no judged slams"}`);
   // A draft may be on another boss's song or an upload: its own recording picks the audio.
-  const track = trackFor(chart, [author.track, custom], song);
+  const track = chart === boss.chart && song ? song : trackFor(chart, [author.track, custom], song);
   if (track) runtime.setBuffer(track.buffer);
   songEnd = track?.buffer.duration ?? chart.recording.duration ?? 0;
   const match = track ? matchRecording(chart.recording, track.recording) : null;
   notice(match && !match.ok ? `${match.reason}. The slams may not line up with the music.` : null);
   current = next;
+  using = { chart, source };
   timeline = new CueTimeline(next.compiled.cues);
   runtime.setChart(next.compiled, (c) => (c.kind === "warning" ? (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.25, duration: 0.12 }) : null));
   score = FIGHT.newScore(next.notes.map(FIGHT.damage));
@@ -435,11 +454,13 @@ const draftSlams = () => (draftHere() && author.chart?.cues.filter((c) => c.kind
 /** Enable the author screen's buttons for the current song, draft and boss track. */
 function refreshAuthor(): void {
   const has = draftHere() && !!author.chart?.cues.length && !author.recording;
-  button("author-record").disabled = !authorTrack && !author.recording;
+  button("author-record").disabled = pending || (!authorTrack && !author.recording);
   button("author-undo").disabled = !draftHere() || !author.canUndo || author.recording;
   button("author-clear").disabled = button("author-export").disabled = !has;
-  // The boss's own track must have loaded first, or its late arrival would swap the bundled chart back in.
-  button("author-fight").disabled = !draftSlams() || !song || author.recording;
+  // The draft fights on its own track, so the boss's song need not have loaded.
+  button("author-fight").disabled = !draftSlams() || pending || author.recording;
+  for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-boss"], input[name="author-song"]')) r.disabled = pending;
+  $<HTMLInputElement>("author-audio").disabled = pending;
 }
 
 function authorStatus(text: string): void {
@@ -488,11 +509,23 @@ for (const entry of AUTHOR_SONGS) {
   label.append(radio, ` ${entry.song.title} `, Object.assign(document.createElement("span"), { className: "by", textContent: entry.song.artist }));
   $("author-songs").querySelector('input[value="custom"]')!.closest("label")!.before(label);
 }
-for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-song"]')) r.onchange = () => r.checked && selectSong(r.value as AuthorSong["id"]);
+for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-song"]')) r.onchange = () => r.checked && (songPicks++, selectSong(r.value as AuthorSong["id"]));
 
+/** Start a take on the author screen's song, locking the screen until it is recording or has failed. */
 async function startTake(): Promise<void> {
   const track = authorTrack;
-  if (!track || play.active || author.recording || nextScreen(screen, "record") !== "take") return;
+  if (!track || pending || play.active || author.recording || nextScreen(screen, "record") !== "take") return;
+  pending = true;
+  refreshAuthor();
+  try {
+    await beginTake(track);
+  } finally {
+    pending = false;
+    refreshAuthor();
+  }
+}
+
+async function beginTake(track: Track): Promise<void> {
   calibrator.cancelTapTest();
   if (ctx.state !== "running") await ctx.resume();
   await author.open(track, (p) => authorStatus(`Finding beats and drums… ${Math.round(p.fraction * 100)}%`));
@@ -510,6 +543,13 @@ async function startTake(): Promise<void> {
     from,
     earliest,
   });
+  // The screen is locked while this waits; should it still have changed, record nothing behind it.
+  if (screen !== "author") {
+    author.finishTake();
+    current = timeline = score = using = null;
+    button("start").disabled = true;
+    return;
+  }
   timeline = new CueTimeline(draft.cues);
   takeGrid = draft.grid ?? null;
   go = earliest;
@@ -546,9 +586,9 @@ function showDraft(prefix: string): void {
 
 // A boss change on this screen loads that boss's bundled chart, so the draft goes back in first.
 $("author-fight").onclick = () => {
-  if (!draftSlams() || !song) return;
+  if (!draftSlams() || pending || author.recording) return;
   useChart(author.chart!, "authored chart");
-  void startFight();
+  if (using?.chart === author.chart) void startFight();
 };
 
 $("author-record").onclick = () => void (author.recording ? finishTake() : startTake().catch((err) => authorStatus(`Could not record: ${(err as Error).message}`)));
@@ -569,13 +609,27 @@ $<HTMLInputElement>("author-audio").onchange = async (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];
   input.value = "";
-  if (!f || play.active || author.recording) return;
+  if (!f || pending || play.active || author.recording) return;
+  const gen = ++uploadGen;
+  const picks = songPicks;
+  pending = true;
+  authorStatus(`Opening ${f.name}…`);
   try {
-    custom = await openTrack(ctx, f.name, await f.arrayBuffer());
-    selectSong("custom");
-    authorStatus(`${f.name} loaded. Record a take to author on it.`);
+    const t = await openTrack(ctx, f.name, await f.arrayBuffer());
+    if (gen !== uploadGen) return;
+    custom = t;
+    // Switch to the upload unless the user picked another song meanwhile.
+    if (songPicks === picks || authorSong === "custom") {
+      selectSong("custom");
+      authorStatus(`${f.name} loaded. Record a take to author on it.`);
+    } else authorStatus(`${f.name} loaded. Choose Upload your own to author on it.`);
   } catch (err) {
-    authorStatus(`Could not open ${f.name}: ${(err as Error).message}`);
+    if (gen === uploadGen) authorStatus(`Could not open ${f.name}: ${(err as Error).message}`);
+  } finally {
+    if (gen === uploadGen) {
+      pending = false;
+      refreshAuthor();
+    }
   }
 };
 
@@ -653,6 +707,8 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   // menu, A/D and the left and right arrows move the selection. Radios and checkboxes are not typing.
   const typing = (el.tagName === "INPUT" && !["radio", "checkbox"].includes((el as HTMLInputElement).type)) || el.tagName === "TEXTAREA" || el.isContentEditable;
   if (e.code === "Escape" && type === "down" && openPanel) return showPanel(null);
+  // Escape leaves the author screen even from its file input, but not while it waits on a take or upload.
+  if (e.code === "Escape" && type === "down" && screen === "author") return void (!e.repeat && !pending && navigate("back"));
   const free = type === "down" && openPanel === null && !typing && !e.repeat;
   if (e.code === "Enter" || e.code === "NumpadEnter") {
     if (free && el.tagName !== "BUTTON" && el.tagName !== "A") {
@@ -662,7 +718,7 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
     }
     return;
   }
-  if (e.code === "Escape" && free && (screen === "title" || screen === "end" || screen === "author")) return navigate("back");
+  if (e.code === "Escape" && free && (screen === "title" || screen === "end")) return navigate("back");
   const step = ({ ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 } as Record<string, number | undefined>)[e.code];
   if (step && free && screen === "menu" && !play.active && !author.recording) {
     e.preventDefault();
