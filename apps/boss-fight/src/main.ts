@@ -95,7 +95,8 @@ function credit(s: SongInfo): (Node | string)[] {
 
 /** Select a boss: the page takes its colours, and its song and bundled chart load for Setup and the fight. */
 function selectBoss(b: BossDef): void {
-  if (b === boss && tracks.has(b.id)) return;
+  // The drawer works on the selected boss, so the choice is locked while it is open.
+  if ((b === boss && tracks.has(b.id)) || !$("panel").hidden) return;
   boss = b;
   document.documentElement.dataset.boss = b.id;
   for (const x of BOSSES) cardOf(x).toggleAttribute("data-on", x === b);
@@ -105,6 +106,9 @@ function selectBoss(b: BossDef): void {
   $("jacket").innerHTML = cardOf(b).querySelector("svg")!.innerHTML;
   $("title-credit").replaceChildren(...credit(b.song));
   song = current = timeline = score = null;
+  $("song-title").textContent = b.song.title;
+  $("slam-count").textContent = "—";
+  $("chart-info").textContent = "";
   button("start").disabled = true;
   $("status").textContent = "Loading the song…";
   let track = tracks.get(b.id);
@@ -117,8 +121,8 @@ function selectBoss(b: BossDef): void {
       showStatus();
     })
     .catch((err) => {
-      tracks.delete(b.id);
-      $("status").textContent = `Could not prepare the track: ${(err as Error).message}`;
+      if (tracks.get(b.id) === track) tracks.delete(b.id);
+      if (boss === b) $("status").textContent = `Could not prepare the track: ${(err as Error).message}`;
     });
 }
 
@@ -171,9 +175,14 @@ $<HTMLInputElement>("chart-file").onchange = async (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];
   input.value = "";
-  if (!f || play.active || !song) return;
+  const b = boss;
+  const s = song;
+  if (!f || play.active || !s) return;
   try {
-    useChart(importChart(await f.text(), song.recording).chart, f.name);
+    const text = await f.text();
+    // A boss change during the read would put this chart on the wrong boss.
+    if (boss !== b || song !== s) return;
+    useChart(importChart(text, s.recording).chart, f.name);
   } catch (err) {
     notice(`Could not read ${f.name}: ${(err as Error).message}`);
   }
@@ -381,10 +390,13 @@ $("replay").onclick = () => {
 };
 
 // ---------- Authoring ----------
+/** The draft belongs to the track it was recorded on: another boss's draft is not offered here. */
+const draftHere = () => !!author.track && author.track === (custom ?? song);
+
 function authorStatus(text: string): void {
   $("author-status").textContent = text;
-  const has = !!author.chart?.cues.length && !author.recording;
-  button("author-undo").disabled = !author.canUndo || author.recording;
+  const has = draftHere() && !!author.chart?.cues.length && !author.recording;
+  button("author-undo").disabled = !draftHere() || !author.canUndo || author.recording;
   button("author-clear").disabled = button("author-export").disabled = !has;
 }
 
@@ -393,7 +405,10 @@ async function startTake(): Promise<void> {
   if (!track || play.active || author.recording || nextScreen(screen, "record") !== "take") return;
   calibrator.cancelTapTest();
   if (ctx.state !== "running") await ctx.resume();
+  const b = boss;
   await author.open(track, (p) => authorStatus(`Finding beats and drums… ${Math.round(p.fraction * 100)}%`));
+  // The analysis can take seconds: start nothing if the boss or screen changed meanwhile.
+  if (boss !== b || (custom ?? song) !== track || play.active || author.recording || nextScreen(screen, "record") !== "take") return authorStatus("");
   runtime.calibration = calibrator.calibration;
   const draft = FIGHT.load(author.chart!).compiled;
   // START lands on the first moment a slam's windup still fits inside the song. Presses before
@@ -434,17 +449,17 @@ function finishTake(): void {
 }
 
 function showDraft(prefix: string): void {
-  const slams = author.chart?.cues.filter((c) => c.kind === "slam") ?? [];
+  const slams = (draftHere() && author.chart?.cues.filter((c) => c.kind === "slam")) || [];
   authorStatus(`${prefix} Chart: ${slams.length} attacks, ${slams.filter((c) => c.at.type === "onset").length} on drum hits.`);
   useChart(slams.length ? author.chart! : boss.chart, slams.length ? "authored chart" : "bundled encounter");
   showPanel(true);
 }
 
 $("author-record").onclick = () => void (author.recording ? finishTake() : startTake().catch((err) => authorStatus(`Could not record: ${(err as Error).message}`)));
-$("author-undo").onclick = () => author.undo() && showDraft("Take undone.");
-$("author-clear").onclick = () => (author.clear(), showDraft("Cleared."));
+$("author-undo").onclick = () => draftHere() && author.undo() && showDraft("Take undone.");
+$("author-clear").onclick = () => draftHere() && (author.clear(), showDraft("Cleared."));
 $("author-export").onclick = () => {
-  const out = author.export();
+  const out = draftHere() ? author.export() : null;
   if (!out) return;
   if (!out.ok) return authorStatus(`Cannot export: ${out.errors.slice(0, 3).join("; ")}`);
   const a = document.createElement("a");
@@ -470,8 +485,13 @@ $<HTMLInputElement>("author-audio").onchange = async (e) => {
 // ---------- Setup drawer ----------
 function showPanel(open: boolean): void {
   if (open && !setupAllowed(screen)) return;
+  const was = !$("panel").hidden;
   $("panel").hidden = !open;
   $("panel-toggle").setAttribute("aria-expanded", String(open));
+  // While Setup is open the boss cards behind it take no focus or clicks; focus moves into the drawer and back.
+  $("menu-card").inert = open;
+  if (open && !was) button("panel-close").focus({ preventScroll: true });
+  if (!open && was && screen === "menu") button("panel-toggle").focus({ preventScroll: true });
 }
 $("panel-toggle").onclick = () => showPanel($("panel").hidden);
 $("panel-close").onclick = () => showPanel(false);
