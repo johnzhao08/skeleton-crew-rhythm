@@ -3,7 +3,7 @@ import type { Score } from "@skeleton-crew/game";
 import { PLAYER_ORANGE, type BossDef, type Theme } from "./bosses.ts";
 import type { Direction } from "./game.ts";
 import { drawMaestro, drawMaestroDeath, drawWispGhost } from "./maestro.ts";
-import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, idleFloat, launchAt, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
+import { roamAt, attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, idleFloat, launchAt, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -565,6 +565,19 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const drift = v.reducedMotion ? 0.3 : 1;
   body.x += float.x * 0.9 * base.br * drift;
   body.y += float.y * 0.6 * base.br * drift;
+  // In a fight's long quiet stretches the maestro roams the whole screen around the player. It leaves and
+  // returns along an arc around the player (angle and distance blended), so it never passes through them.
+  const roam = v.boss.id === "maestro" && !v.outro && !v.reducedMotion ? roamAt(v.timeline, v.t, { w, h, px: base.px, py: base.py, keepOut: base.br * 1.6 + 40 * s, margin: base.br * 1.1, bottom: base.br * 1.2 + 70 * s }) : null;
+  if (roam && roam.amount > 0) {
+    const a0 = Math.atan2(body.y - base.py, body.x - base.px);
+    const r0 = Math.hypot(body.x - base.px, body.y - base.py);
+    const a1 = Math.atan2(roam.y - base.py, roam.x - base.px);
+    const r1 = Math.hypot(roam.x - base.px, roam.y - base.py);
+    const a = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * roam.amount;
+    const r = r0 + (r1 - r0) * roam.amount;
+    body.x = base.px + Math.cos(a) * r;
+    body.y = base.py + Math.sin(a) * r;
+  }
   const G: Geometry = { ...base, s, half: 19 * s, lane: 62 * s, bx: body.x, by: body.y, topY: station(base, "up")[1], dpr };
   const pulse = beatPulse(v.grid, v.t) * (v.reducedMotion ? 0.4 : 1);
   const outro = v.outro ?? null;

@@ -570,6 +570,66 @@ export function idleFloat(timeline: CueTimeline | null, t: number): { amount: nu
   return { amount, x: d.x * amount, y: d.y * amount };
 }
 
+/** The arena the boss roams: its size, the player's centre, how far to stay from the player, and the margin from the edges, in pixels. */
+export interface RoamArea {
+  w: number;
+  h: number;
+  px: number;
+  py: number;
+  keepOut: number;
+  margin: number;
+  /** A larger margin at the bottom, to stay clear of the health bar. Default `margin`. */
+  bottom?: number;
+}
+
+/** How long the roam takes to leave the boss's station at the start of a quiet gap, and to bring it home at the end, seconds. */
+const ROAM_RAMP = 1;
+
+/**
+ * Where the boss roams at song time t in a fight's quiet stretches, and how far it has left its
+ * station (`amount`, 0 to 1; the renderer blends from the station). The path circles the player on
+ * an ellipse whose radii breathe between `keepOut` and the edges, so it crosses the whole screen
+ * but never comes within `keepOut` of the player. `amount` follows the same quiet gaps as
+ * idleFloat with ROAM_RAMP ramps, so the boss is home before the next warning. No roam on the menu.
+ */
+export function roamAt(timeline: CueTimeline | null, t: number, area: RoamArea): { amount: number; x: number; y: number } {
+  const { w, h, px, py, keepOut, margin } = area;
+  const bottom = area.bottom ?? margin;
+  let amount = 0;
+  if (timeline) {
+    let spans = BUSY.get(timeline);
+    if (!spans) BUSY.set(timeline, (spans = busySpans(timeline)));
+    let from = -Infinity;
+    let to = Infinity;
+    let busy = false;
+    for (const [a, b] of spans) {
+      if (a > t) {
+        to = a;
+        break;
+      }
+      from = b;
+      if (t <= b) busy = true;
+    }
+    if (!busy && to - from > IDLE_GAP) amount = Math.min(smoothstep((t - from) / ROAM_RAMP), smoothstep((to - t) / ROAM_RAMP));
+    if (amount < 1e-9) amount = 0;
+  }
+  const angle = 0.35 * t + 0.8 * Math.sin(0.23 * t);
+  const k = 0.5 + 0.5 * Math.sin(0.41 * t + 1);
+  const rx = Math.max(keepOut, Math.max(px - margin, w - margin - px));
+  const ry = Math.max(keepOut, Math.max(py - margin, h - bottom - py));
+  let x = px + Math.cos(angle) * (keepOut + (rx - keepOut) * k);
+  let y = py + Math.sin(angle) * (keepOut + (ry - keepOut) * k);
+  x = Math.max(margin, Math.min(w - margin, x));
+  y = Math.max(margin, Math.min(h - bottom, y));
+  // Clamping to the edges can only pull a point inward on a small screen: push it back out of the player's circle.
+  const d = Math.hypot(x - px, y - py);
+  if (d < keepOut && d > 0) {
+    x = px + ((x - px) / d) * keepOut;
+    y = py + ((y - py) / d) * keepOut;
+  }
+  return { amount, x, y };
+}
+
 /** How many crests the maestro's edge wave has along a whole screen edge. */
 const SINE_CYCLES = 7;
 /** How fast its crests run toward the boss, cycles per second. */
