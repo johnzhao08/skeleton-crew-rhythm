@@ -3,7 +3,7 @@ import type { Score } from "@skeleton-crew/game";
 import { PLAYER_ORANGE, type BossDef, type Theme } from "./bosses.ts";
 import type { Direction } from "./game.ts";
 import { drawMaestro, drawMaestroDeath, drawWispGhost } from "./maestro.ts";
-import { roamAt, attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, idleFloat, launchAt, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
+import { roamAt, attacksAt, beatPulse, bossClock, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, idleFloat, launchAt, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -561,7 +561,8 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const body = bossBody(base, moves, v.t, v.reducedMotion);
   // The maestro drifts about in quiet stretches; idleFloat is 0 whenever an attack is on, so lanes start at its station.
   // Song time stands still outside a fight, so the menu and title float on `idleClock` instead; nothing is judged there.
-  const float = v.boss.id === "maestro" && !v.outro ? idleFloat(v.timeline, v.timeline ? v.t : (v.idleClock ?? v.t)) : { amount: 0, x: 0, y: 0 };
+  const clock = bossClock(v.timeline, v.t, v.idleClock);
+  const float = v.boss.id === "maestro" && !v.outro ? idleFloat(v.timeline, clock) : { amount: 0, x: 0, y: 0 };
   const drift = v.reducedMotion ? 0.3 : 1;
   body.x += float.x * 0.9 * base.br * drift;
   body.y += float.y * 0.6 * base.br * drift;
@@ -620,7 +621,8 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     g.rotate(-body.angle);
     if (float.amount) g.rotate(float.x * 0.12 * drift);
     const look = Math.hypot(G.px - G.bx, G.py - G.by) || 1;
-    drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, v, attacks, pulse);
+    // The body spins and sways on bossClock, so it keeps moving on the menu and title too.
+    drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, { ...v, t: clock }, attacks, pulse);
     g.restore();
   }
 
