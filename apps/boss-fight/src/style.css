@@ -18,8 +18,8 @@
   --ink-2: #150e22;
   --ink-3: #1f1531;
   --line: #3a2a58;
-  --purple: #8f45ff;
-  --purple-hi: #c3a0ff;
+  --danger: #8f45ff;
+  --danger-hi: #c3a0ff;
   --orange: #ff8a1f;
   --orange-hi: #ffa954;
   --bone: #f3ecff;
@@ -29,7 +29,18 @@
   --body: system-ui, -apple-system, "Segoe UI", sans-serif;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: dark;
-  accent-color: var(--purple-hi);
+  accent-color: var(--danger-hi);
+}
+/* Each boss brings its own ground and danger colour; orange stays the player's. */
+:root[data-boss="maestro"] {
+  --ink: #07110b;
+  --ink-2: #0c1a12;
+  --ink-3: #12261a;
+  --line: #24442f;
+  --danger: #3ee07a;
+  --danger-hi: #b2ffc9;
+  --bone: #eefff3;
+  --mute: #9dbfa9;
 }
 
 * { box-sizing: border-box; }
@@ -41,9 +52,9 @@ body {
   color: var(--bone);
   font: 15px/1.5 var(--body);
 }
-::selection { background: var(--purple); color: var(--bone); }
-:focus-visible { outline: 2px solid var(--purple-hi); outline-offset: 3px; }
-a { color: var(--bone); text-decoration-color: var(--purple); text-underline-offset: 3px; }
+::selection { background: var(--danger); color: var(--bone); }
+:focus-visible { outline: 2px solid var(--danger-hi); outline-offset: 3px; }
+a { color: var(--bone); text-decoration-color: var(--danger); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--orange); }
 
 /* Read by screen readers, not drawn. */
@@ -86,7 +97,7 @@ button, .file {
   cursor: pointer;
   transition: background 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease);
 }
-button:hover:not(:disabled), .file:hover { border-color: var(--purple-hi); }
+button:hover:not(:disabled), .file:hover { border-color: var(--danger-hi); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { color: var(--mute); opacity: 0.5; cursor: default; }
 button.ghost { background: transparent; }
@@ -112,7 +123,7 @@ button.go.big {
   transition: background 160ms var(--ease), transform 90ms var(--ease);
 }
 button.go.big:active:not(:disabled) { transform: translateY(2px); }
-button.go:focus-visible { outline: 3px solid var(--purple-hi); outline-offset: 4px; }
+button.go:focus-visible { outline: 3px solid var(--danger-hi); outline-offset: 4px; }
 kbd.hint {
   font: 600 10px/1 var(--mono);
   letter-spacing: 0;
@@ -125,7 +136,7 @@ kbd.hint {
 }
 button.go:disabled kbd.hint { opacity: 0.6; }
 .file input { display: none; }
-.file:focus-within { outline: 2px solid var(--purple-hi); outline-offset: 3px; }
+.file:focus-within { outline: 2px solid var(--danger-hi); outline-offset: 3px; }
 
 /* Title and end cards: left of the arena, clear of the boss and the lanes. */
 .stage-card {
@@ -142,6 +153,38 @@ button.go:disabled kbd.hint { opacity: 0.6; }
 }
 .stage-card[hidden] { display: none; }
 @keyframes card-in { from { opacity: 0; transform: translate(-12px, -50%); } }
+
+/* Menu: two boss cards side by side; the selected one lifts, turns bone-edged and shows its key. */
+.menu-card { width: min(640px, calc(50vw - 96px)); }
+.menu-card h1 { font-size: clamp(36px, 4vw, 60px); }
+.bosses { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+.boss {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  transition: border-color 160ms var(--ease), background 160ms var(--ease), translate 160ms var(--ease);
+}
+.boss p { margin: 0; }
+.boss:hover { border-color: var(--danger-hi); }
+.boss[data-on] { background: var(--ink-3); border-color: var(--bone); translate: 0 -4px; }
+.boss:has(.pick:focus-visible) { outline: 2px solid var(--danger-hi); outline-offset: 3px; }
+.emblem { width: 56px; height: 56px; margin-bottom: 8px; }
+.boss h2 { font-size: 18px; line-height: 1.15; margin-bottom: 4px; }
+.pick { all: unset; cursor: pointer; }
+.pick::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+.boss a { position: relative; z-index: 1; }
+.boss .song { font-size: 14px; }
+.boss .artist { font-size: 13px; }
+.boss .plate-meta { margin-top: 6px; }
+.credit { margin-top: 6px; color: var(--mute); font: 400 11px/1.5 var(--body); overflow-wrap: anywhere; }
+.pick-hint { position: absolute; top: 16px; right: 16px; visibility: hidden; }
+.boss[data-on] .pick-hint { visibility: visible; }
+.menu-keys kbd { font-size: 10px; }
 
 h1 {
   margin: 0;
@@ -165,7 +208,7 @@ h1 {
 .foot .fine { font-size: 12px; }
 .fine { margin: 0; color: var(--mute); font: 400 13px/1.5 var(--body); font-variant-numeric: tabular-nums; }
 .fine:empty { display: none; }
-.kb-note { display: none; margin: 0; color: var(--purple-hi); font-size: 14px; }
+.kb-note { display: none; margin: 0; color: var(--danger-hi); font-size: 14px; }
 
 /* Keycaps in arrow layout; each shows its arrow and its WASD letter. */
 .keys {
@@ -183,7 +226,7 @@ h1 {
   place-items: center;
   position: relative;
 }
-.key svg { width: 22px; height: 22px; fill: var(--purple-hi); }
+.key svg { width: 22px; height: 22px; fill: var(--danger-hi); }
 .key b { position: absolute; right: 5px; bottom: 3px; font: 600 9px var(--mono); color: var(--mute); }
 .k-up { grid-area: up; }
 .k-left { grid-area: left; }
@@ -201,7 +244,7 @@ h1 {
   color: var(--bone);
 }
 .end-card[data-outcome="won"] .banner-word { color: var(--orange); }
-.end-card[data-outcome="lost"] .banner-word { color: var(--purple-hi); }
+.end-card[data-outcome="lost"] .banner-word { color: var(--danger-hi); }
 .end-card[data-outcome="playing"] .banner-word { font-size: clamp(36px, 3.6vw, 60px); }
 .outcome-line { margin: 0; color: var(--mute); font-size: 16px; }
 .result { display: flex; align-items: center; gap: 28px; }
@@ -227,7 +270,7 @@ h1 {
 .tally dt { font: 600 10px var(--display); letter-spacing: 0.08em; color: var(--mute); text-transform: uppercase; }
 .tally dd { order: -1; margin: 0; font: 800 34px/1 var(--display); font-variant-numeric: tabular-nums; }
 .tally .parry { color: var(--orange); }
-.tally .taken { color: var(--purple-hi); }
+.tally .taken { color: var(--danger-hi); }
 .row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 
 .notice {
@@ -239,7 +282,7 @@ h1 {
   padding: 10px 16px;
   border-radius: 4px;
   background: var(--ink-3);
-  border: 1px solid var(--purple);
+  border: 1px solid var(--danger);
   font-size: 13px;
 }
 .notice[hidden] { display: none; }
@@ -266,7 +309,7 @@ h1 {
 @keyframes panel-in { from { transform: translateX(24px); opacity: 0; } }
 .panel-head { display: flex; justify-content: space-between; align-items: center; }
 h2 { margin: 0; font: 800 22px var(--display); letter-spacing: -0.02em; }
-h3 { margin: 0 0 10px; font: 700 13px var(--display); color: var(--purple-hi); }
+h3 { margin: 0 0 10px; font: 700 13px var(--display); color: var(--danger-hi); }
 .panel section { display: flex; flex-direction: column; gap: 10px; }
 .help { margin: 0; color: var(--mute); font-size: 13px; }
 kbd { font: 500 11px var(--mono); padding: 1px 6px; background: var(--ink-3); border: 1px solid var(--line); border-radius: 3px; color: var(--bone); }
@@ -281,7 +324,7 @@ input[type="number"], input:not([type]) {
   padding: 8px 10px;
 }
 input[type="number"] { width: 5.5em; font-variant-numeric: tabular-nums; }
-input:hover { border-color: var(--purple-hi); }
+input:hover { border-color: var(--danger-hi); }
 .slider { display: grid; grid-template-columns: 8em 1fr 4.5em; align-items: center; gap: 10px; font-size: 13px; color: var(--mute); }
 .slider output { font: 500 12px var(--mono); color: var(--bone); text-align: right; font-variant-numeric: tabular-nums; }
 .readout { font: 400 12px/1.6 var(--mono); color: var(--bone); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -294,13 +337,17 @@ th, td { padding: 7px 12px; border-bottom: 1px solid var(--line); white-space: n
 tbody tr:last-child td { border-bottom: 0; }
 .v-on-time { color: var(--bone); font-weight: 600; }
 .v-early, .v-late { color: var(--bone); }
-.v-miss { color: var(--purple-hi); }
+.v-miss { color: var(--danger-hi); }
 #results-empty[hidden] { display: none; }
 
 @media (max-width: 860px) {
   .stage-card { top: auto; bottom: 72px; transform: none; width: auto; right: 24px; left: 24px; gap: 16px; padding: 20px; background: var(--ink-2); border: 1px solid var(--line); border-radius: 8px; }
   @keyframes card-in { from { opacity: 0; } }
-  .keys { display: none; }
+  .keys, .menu-keys { display: none; }
+  .bosses { grid-template-columns: 1fr; }
+  .boss { display: grid; grid-template-columns: 44px 1fr; column-gap: 12px; padding: 12px; }
+  .boss > :not(svg, kbd) { grid-column: 2; }
+  .emblem { grid-row: 1 / span 5; width: 44px; height: 44px; }
   .kb-note { display: block; }
   .stage-card { max-height: calc(100vh - 140px); overflow-y: auto; scrollbar-color: var(--mute) transparent; }
   h1 { font-size: 40px; }

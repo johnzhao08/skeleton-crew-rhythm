@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <title>The Drum Lich · Skeleton Crew</title>
+    <title>Skeleton Crew · Boss fights</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%230c0814%22/%3E%3Cpath d=%22M8 1.5l1.6 3.6 3.9-.6-2.3 3.2 2.3 3.2-3.9-.6L8 14.5l-1.6-3.6-3.9.6 2.3-3.2-2.3-3.2 3.9.6z%22 fill=%22%238f45ff%22/%3E%3Crect x=%226.5%22 y=%226.5%22 width=%223%22 height=%223%22 fill=%22%23ff8a1f%22/%3E%3C/svg%3E" />
     <link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
@@ -20,23 +20,57 @@
       </div>
     </header>
 
-    <section id="title-card" class="stage-card title-card" aria-labelledby="title">
+    <section id="menu-card" class="stage-card menu-card" aria-labelledby="menu-title">
+      <h1 id="menu-title">Choose your fight</h1>
+      <div class="bosses" role="group" aria-label="Bosses">
+        <article class="boss" data-id="lich">
+          <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="4" fill="#1f1531" />
+            <path d="M32 9l4.6 11.3 11.6-3.9-4.6 11.3 11.3 4.3-11.3 4.3 4.6 11.3-11.6-3.9L32 55l-4.6-11.3-11.6 3.9 4.6-11.3L9.1 32l11.3-4.3-4.6-11.3 11.6 3.9z" fill="#8f45ff" />
+            <circle cx="32" cy="32" r="6" fill="#f3ecff" />
+            <circle cx="32" cy="34" r="2.4" fill="#0c0814" />
+            <rect x="47" y="47" width="9" height="9" rx="1.5" fill="#ff8a1f" />
+          </svg>
+          <h2><button class="pick" data-f="name"></button></h2>
+          <p class="song" data-f="song"></p>
+          <p class="artist" data-f="artist"></p>
+          <p class="plate-meta" data-f="meta"></p>
+          <p class="credit" data-f="credit"></p>
+          <kbd class="pick-hint" aria-hidden="true">Enter</kbd>
+        </article>
+        <article class="boss" data-id="maestro">
+          <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="4" fill="#12261a" />
+            <path d="M13 29a16 16 0 0 1 32 0v17l-4 6-4-5-4 6-4-6-4 6-4-6-4 5-4-6z" fill="#3ee07a" />
+            <ellipse cx="23" cy="29" rx="3.6" ry="6.2" fill="#07110b" />
+            <ellipse cx="35" cy="29" rx="3.6" ry="6.2" fill="#07110b" />
+            <circle cx="24" cy="32" r="1.8" fill="#eefff3" />
+            <circle cx="36" cy="32" r="1.8" fill="#eefff3" />
+            <rect x="46" y="11" width="2.2" height="24" rx="1" transform="rotate(28 47 35)" fill="#eefff3" />
+            <rect x="50" y="50" width="8" height="8" rx="1.5" fill="#ff8a1f" />
+          </svg>
+          <h2><button class="pick" data-f="name"></button></h2>
+          <p class="song" data-f="song"></p>
+          <p class="artist" data-f="artist"></p>
+          <p class="plate-meta" data-f="meta"></p>
+          <p class="credit" data-f="credit"></p>
+          <kbd class="pick-hint" aria-hidden="true">Enter</kbd>
+        </article>
+      </div>
+      <p class="fine menu-keys"><kbd>A</kbd> <kbd>D</kbd> or the arrow keys pick a boss. <kbd>Enter</kbd> or a click starts it.</p>
+    </section>
+
+    <section id="title-card" class="stage-card title-card" hidden aria-labelledby="title">
       <div class="lockup">
-        <h1 id="title">The Drum Lich</h1>
-        <p class="lede">Survive to the end of the song. Each parry reflects its slam onto the lich, and the damage you reflect is your score.</p>
+        <h1 id="title"></h1>
+        <p id="lede" class="lede"></p>
       </div>
       <div class="plate">
-        <svg class="jacket" viewBox="0 0 64 64" aria-hidden="true">
-          <rect width="64" height="64" rx="4" fill="#1f1531" />
-          <path d="M32 9l4.6 11.3 11.6-3.9-4.6 11.3 11.3 4.3-11.3 4.3 4.6 11.3-11.6-3.9L32 55l-4.6-11.3-11.6 3.9 4.6-11.3L9.1 32l11.3-4.3-4.6-11.3 11.6 3.9z" fill="#8f45ff" />
-          <circle cx="32" cy="32" r="6" fill="#f3ecff" />
-          <circle cx="32" cy="34" r="2.4" fill="#0c0814" />
-          <rect x="47" y="47" width="9" height="9" rx="1.5" fill="#ff8a1f" />
-        </svg>
+        <svg id="jacket" class="jacket" viewBox="0 0 64 64" aria-hidden="true"></svg>
         <div class="plate-text">
-          <p id="song-title" class="song">The 9th Circle</p>
-          <p class="artist">Joth</p>
-          <p class="plate-meta"><span id="slam-count">—</span> slams · <a href="https://opengameart.org/content/the-9th-circle">music CC0 on OpenGameArt</a></p>
+          <p id="song-title" class="song"></p>
+          <p id="artist" class="artist"></p>
+          <p class="plate-meta"><span id="slam-count">—</span> slams · <span id="title-credit"></span></p>
         </div>
       </div>
       <div class="keys" aria-label="Controls: arrow keys or W A S D">
@@ -46,7 +80,10 @@
         <span class="key k-right"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8l-7 5V3z" /></svg><b>D</b></span>
       </div>
       <p class="kb-note">The fight needs a keyboard: arrow keys or W, A, S, D.</p>
-      <button id="start" class="go big" disabled aria-keyshortcuts="Enter">Start fight <kbd class="hint" aria-hidden="true">Enter</kbd></button>
+      <div class="row">
+        <button id="start" class="go big" disabled aria-keyshortcuts="Enter">Start fight <kbd class="hint" aria-hidden="true">Enter</kbd></button>
+        <button class="ghost to-menu" aria-keyshortcuts="Escape">Menu</button>
+      </div>
       <footer class="foot">
         <p id="status" class="fine"></p>
       </footer>
@@ -67,7 +104,7 @@
       <dl id="tally" class="tally"></dl>
       <div class="row">
         <button id="again" class="go big" aria-keyshortcuts="Enter">Fight again <kbd class="hint" aria-hidden="true">Enter</kbd></button>
-        <button id="see-results" class="ghost">Every attack</button>
+        <button class="ghost to-menu" aria-keyshortcuts="Escape">Menu</button>
       </div>
     </section>
 
@@ -137,6 +174,7 @@
         <div id="replay-summary" class="readout"></div>
       </section>
 
+      <p id="music-credits" class="fine"></p>
       <p class="fine">Type: Unbounded and Martian Mono, SIL Open Font License.</p>
     </aside>
     <script type="module" src="/src/main.ts"></script>
