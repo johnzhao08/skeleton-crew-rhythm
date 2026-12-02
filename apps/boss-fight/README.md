@@ -1,10 +1,10 @@
-# Boss fights: the Drum Lich and the Phantom Maestro
+# Boss fights: the Drum Star and the Phantom Maestro
 
 Rhythm boss fights on two songs. The app opens on a menu: pick a boss with a click, Left/Right or A/D, then click it again or press Enter. Each boss winds up two beats before each attack, and the attack lands on the beat. Parry each one to turn it back on the boss. You are the same orange block in both fights; each boss brings its own colour.
 
 ## Bosses and music
 
-- **The Drum Lich** (purple, 88 slams at about 120 BPM) fights to **"The 9th Circle" by Joth** ([OpenGameArt](https://opengameart.org/content/the-9th-circle), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)), an industrial, dubstep-leaning track made for a Halloween music contest. The game ships the first 66 seconds, mixed to mono with a 2.5 s fade-out, as `public/music/the-9th-circle.flac`.
+- **The Drum Star** (purple, 88 slams at about 120 BPM) fights to **"The 9th Circle" by Joth** ([OpenGameArt](https://opengameart.org/content/the-9th-circle), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)), an industrial, dubstep-leaning track made for a Halloween music contest. The game ships the first 66 seconds, mixed to mono with a 2.5 s fade-out, as `public/music/the-9th-circle.flac`.
 - **The Phantom Maestro** (green, 128 slams at about 161 BPM) is a ghost conductor whose bone baton rises through each windup and snaps down on the slam. It rests during the song's quiet break from 57 s to 71 s. Music:
 
   "Ghostpocalypse - 7 Master" Kevin MacLeod (incompetech.com)
@@ -21,7 +21,7 @@ npm run game   # http://localhost:5175
 
 ## How to win and how you are scored
 
-- **Objective: survive the song.** The fight always runs to the end of the clip (66 s for the lich, 112 s for the maestro). If you still have health when it ends, you win and the boss bursts apart. If your health reaches 0 first, you lose there. You do not need to empty the lich's health to win.
+- **Objective: survive the song.** The fight always runs to the end of the clip (66 s for the Drum Star, 112 s for the maestro). If you still have health when it ends, you win and the boss bursts apart. If your health reaches 0 first, you lose there. You do not need to empty the boss's health to win.
 - **Score: damage you reflect.** Each slam in the bundled encounter carries 8 damage (slams you author default to 15). An on-time parry (within 50 ms) reflects all of it onto the boss, an early or late parry (within 150 ms) reflects half, and a miss puts all of it on you. You start with 100 health, so 13 bundled slams missed ends the fight. The large DMG number at the top right is your running score. The end screen shows it out of the most you could reflect (every slam parried on time).
 - **Grade: only on a win.** A won fight gets a letter from the share of damage reflected: S at 95%, then A+, A, A− and B+, B, B− in 5% steps down to 65%, and C+ for any other win. A lost or stopped fight has no grade.
 

@@ -38,7 +38,7 @@ const boss = (id: string): BossDef => {
 describe("BOSSES", () => {
   it("lists the lich first and the maestro second, and nothing else", () => {
     expect(BOSSES.map((b) => [b.id, b.name])).toEqual([
-      ["lich", "The Drum Lich"],
+      ["lich", "The Drum Star"],
       ["maestro", "The Phantom Maestro"],
     ]);
   });
