@@ -25,6 +25,8 @@ export interface ArenaView {
   comboAt: number;
   /** Visual song time of the first warning, for the countdown; null outside a fight. */
   go: number | null;
+  /** The countdown's last label at `go`. Default FIGHT. */
+  goLabel?: string;
   /** Where the fight starts and the song ends, for the progress line; null outside a fight. */
   span: { start: number; end: number } | null;
   /** The end-of-fight animation: the boss dying (won) or the player shattering (lost), 0 to 1. */
@@ -765,14 +767,15 @@ function drawCombo(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void
   g.textAlign = "left";
 }
 
-/** 3, 2, 1 on the beats before the first warning, then FIGHT as it starts, between the boss and you. */
+/** 3, 2, 1 on the beats before the first warning, then FIGHT (or `goLabel`) as it starts, between the boss and you. */
 function drawCountdown(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): void {
   if (v.go === null) return;
-  const c = countdownAt(v.grid, v.go, v.t);
+  const last = v.goLabel ?? "FIGHT";
+  const c = countdownAt(v.grid, v.go, v.t, last);
   if (!c) return;
   const times = countdownTimes(v.grid, v.go);
-  const i = ["3", "2", "1", "FIGHT"].indexOf(c.label);
-  const life = c.label === "FIGHT" ? FIGHT_HOLD : times[i + 1]! - times[i]!;
+  const i = c.label === last ? 3 : ["3", "2", "1"].indexOf(c.label);
+  const life = i === 3 ? FIGHT_HOLD : times[i + 1]! - times[i]!;
   const q = c.age / life;
   const k = punch(c.age, v.reducedMotion ? 1.1 : 1.6, 0.18);
   g.save();
@@ -781,7 +784,7 @@ function drawCountdown(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView): 
   g.scale(k, k);
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillStyle = c.label === "FIGHT" ? ORANGE : BONE;
+  g.fillStyle = i === 3 ? ORANGE : BONE;
   g.font = `800 ${120 * G.s}px ${DISPLAY}`;
   g.letterSpacing = `${(-0.03 * 120 * G.s).toFixed(2)}px`;
   g.fillText(c.label, 0, 0);

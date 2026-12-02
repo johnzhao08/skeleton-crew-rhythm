@@ -25,7 +25,7 @@ export interface AuthoringOptions {
 export class AuthoringSession {
   private current: { track: Track; chart: Chart } | null = null;
   private history: Chart[] = [];
-  private take: { recorder: TapRecorder; runtime: TakeRuntime } | null = null;
+  private take: { recorder: TapRecorder; runtime: TakeRuntime; earliest: number } | null = null;
   private readonly analyze: NonNullable<AuthoringOptions["analyze"]>;
 
   constructor(
@@ -62,10 +62,14 @@ export class AuthoringSession {
   }
 
   /**
-   * Play the track from the start with the draft's cues, optionally clicking on beats or
-   * onsets, and record keys until `finishTake`. `sound` plays the plugin's own cues.
+   * Play the track with the draft's cues, optionally clicking on beats or onsets, and record
+   * keys until `finishTake`. `sound` plays the plugin's own cues. `from` is the song time to
+   * start at (default 0; before 0 s is silence), and presses before `earliest` are ignored.
    */
-  async startTake(runtime: TakeRuntime, options: { clicks?: "beats" | "onsets" | "none"; sound?: SoundFor } = {}): Promise<void> {
+  async startTake(
+    runtime: TakeRuntime,
+    options: { clicks?: "beats" | "onsets" | "none"; sound?: SoundFor; from?: number; earliest?: number } = {},
+  ): Promise<void> {
     if (!this.current) throw new Error("Open a track before recording a take");
     if (this.take) this.finishTake();
     const compiled = compileFor(this.plugin, this.current.chart);
@@ -75,27 +79,29 @@ export class AuthoringSession {
     runtime.setChart({ ...compiled, cues: [...compiled.cues, ...auditionCues(markers)] }, (c) =>
       c.kind === "audition" ? (w) => scheduleClick(ctx, w, { frequency: Number(c.data.frequency), gain: 0.25 }) : (options.sound?.(c) ?? null),
     );
-    this.take = { recorder: new TapRecorder(), runtime };
-    await runtime.seek(0);
+    this.take = { recorder: new TapRecorder(), runtime, earliest: options.earliest ?? -Infinity };
+    await runtime.seek(options.from ?? 0);
     await runtime.play();
   }
 
   /** A lane key went down or up at an event timestamp. Ignored outside a take. */
   key(lane: string, timestamp: number, type: "down" | "up"): void {
     if (!this.take) return;
-    const { runtime, recorder } = this.take;
+    const { runtime, recorder, earliest } = this.take;
     const t = inputSongTime(runtime.clock.heardAt(timestamp), runtime.calibration);
-    if (type === "down") recorder.press(lane, t);
-    else recorder.release(lane, t);
+    if (type === "down") {
+      if (t >= earliest) recorder.press(lane, t);
+    } else recorder.release(lane, t);
   }
 
   /** Stop the take and add its notes to the draft. Returns the new cue ids. */
   finishTake(): string[] {
     if (!this.take || !this.current) return [];
-    const { recorder, runtime } = this.take;
+    const { recorder, runtime, earliest } = this.take;
     this.take = null;
     runtime.pause();
-    const { chart, ids } = recordTaps(this.current.chart, this.plugin, recorder.taps(), this.options);
+    const options = Number.isFinite(earliest) ? { ...this.options, earliest } : this.options;
+    const { chart, ids } = recordTaps(this.current.chart, this.plugin, recorder.taps(), options);
     if (ids.length) this.change(chart);
     return ids;
   }

@@ -44,6 +44,8 @@ export class TapRecorder {
 export interface RecordOptions extends SnapOptions {
   /** A tap held at least this long, seconds, becomes a hold. Default 0.2. */
   minHold?: number;
+  /** Song time, seconds, before which no hit may land. A tap that snaps to before it is dropped. */
+  earliest?: number;
 }
 
 function snappedTime(chart: Chart, s: Snapped): number {
@@ -75,6 +77,7 @@ export function recordTaps(chart: Chart, plugin: EditorPlugin, taps: readonly Ta
   let next = chart;
   for (const tap of [...taps].sort((a, b) => a.time - b.time)) {
     const snapped = snapTime(chart, tap.time, options);
+    if (options.earliest !== undefined && snappedTime(chart, snapped) < options.earliest) continue;
     const key = `${tap.lane}|${JSON.stringify(snapped)}`;
     if (seen.has(key)) continue;
     seen.add(key);
