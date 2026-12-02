@@ -196,9 +196,10 @@
       </section>
 
       <section>
-        <h3>Replay with a simulated render hitch</h3>
+        <h3>Lag test</h3>
+        <p class="help">Replays your last fight as if the game froze for a moment just before your first press. Your results stay the same, because each press counts from when you pressed, not when the screen drew it.</p>
         <div class="row">
-          <label class="field">Hitch <input id="hitch-ms" type="number" value="300" min="50" max="2000" step="50" /> ms</label>
+          <label class="field">Freeze <input id="hitch-ms" type="number" value="300" min="50" max="2000" step="50" /> ms</label>
           <button id="replay" disabled>Replay last fight</button>
         </div>
         <div id="replay-summary" class="readout"></div>
