@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextScreen, setupAllowed, type Action, type Screen } from "../src/screens.ts";
+import { cardClick, nextScreen, setupAllowed, type Action, type Screen } from "../src/screens.ts";
 
 const SCREENS: Screen[] = ["menu", "title", "fight", "take", "end"];
 const ACTIONS: Action[] = ["choose", "back", "start", "finish", "record"];
@@ -42,5 +42,14 @@ describe("nextScreen", () => {
         expect(nextScreen(screen, action), `${screen} + ${action}`).toBe(screen);
       }
     }
+  });
+});
+
+describe("cardClick", () => {
+  it("selects a boss that is not selected, and enters the one that is", () => {
+    expect(cardClick("lich", "maestro")).toBe("select");
+    expect(cardClick("maestro", "lich")).toBe("select");
+    expect(cardClick("lich", "lich")).toBe("enter");
+    expect(cardClick("maestro", "maestro")).toBe("enter");
   });
 });

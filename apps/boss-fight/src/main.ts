@@ -7,7 +7,7 @@ import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import { BOSSES, type BossDef, type BossId, type SongInfo } from "./bosses.ts";
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
+import { cardClick, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
 import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -145,8 +145,15 @@ for (const b of BOSSES) {
   field("meta").textContent = `${n} slams · ${bpm} BPM · ${bpm >= 140 ? "fast" : "steady"}`;
   field("credit").replaceChildren(...credit(b.song));
   const pick = field("name");
-  pick.onfocus = () => screen === "menu" && !play.active && !author.recording && selectBoss(b);
-  pick.onclick = () => choose(b);
+  // Keyboard focus (Tab, arrows) selects; a mouse press focuses too, but leaves selecting to the click.
+  pick.onfocus = () => pick.matches(":focus-visible") && screen === "menu" && !play.active && !author.recording && selectBoss(b);
+  // Anywhere on the card: the first click selects this boss, a click on the selected boss enters it. Links keep their own click.
+  card.onclick = (e) => {
+    if ((e.target as HTMLElement).closest("a") || screen !== "menu" || play.active || author.recording) return;
+    if (cardClick(boss.id, b.id) === "enter") return choose(b);
+    selectBoss(b);
+    pick.focus({ preventScroll: true });
+  };
 }
 $("music-credits").replaceChildren(...BOSSES.flatMap((b, i) => [i ? document.createElement("br") : "", "Music: ", ...credit(b.song)]));
 for (const el of document.querySelectorAll<HTMLElement>(".to-menu")) el.onclick = () => navigate("back");
