@@ -1,7 +1,7 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { Score } from "@skeleton-crew/game";
 import type { Direction } from "./game.ts";
-import { attacksAt, beatPulse, bossMoves, bossPlace, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, launchAt, throwerAt, punch, shards, songProgress, spring, wavesAt, type Attack, type BossMove, type Hit } from "./visuals.ts";
+import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, launchAt, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -105,6 +105,15 @@ function movesFor(timeline: CueTimeline | null): BossMove[] {
   return m;
 }
 
+/** Splits, like moves, are a function of the cues alone. */
+const SPLITS = new WeakMap<CueTimeline, Split[]>();
+function splitsFor(timeline: CueTimeline | null, moves: readonly BossMove[]): Split[] {
+  if (!timeline) return [];
+  let m = SPLITS.get(timeline);
+  if (!m) SPLITS.set(timeline, (m = bossSplits(timeline, moves)));
+  return m;
+}
+
 interface BossBody {
   x: number;
   y: number;
@@ -189,6 +198,7 @@ function stationDepth(G: Geometry, dir: Direction): number {
  * An attack. Its lane shows faintly from the warning, but the fill only leaves once the boss
  * stands on that side, growing out of the boss's body so its leading edge meets you on the slam.
  * An attack from a side the boss is not on (two at once) comes in from the screen edge.
+ * When the boss would get there too late, a piece split off it throws the attack from the same spot.
  */
 function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly BossMove[], t: number, a: Attack, verdict: Verdict | undefined): void {
   const dir = a.direction ?? "up";
@@ -198,7 +208,7 @@ function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly Bo
   if (a.state === "windup") {
     g.fillStyle = alpha(PURPLE, 0.06 + 0.08 * a.progress);
     g.fillRect(r.x, r.y, r.w, r.h);
-    const launch = launchAt(moves, a);
+    const launch = launchAt(moves, a, true);
     if (t < launch) return;
     const f = Math.min(1, (t - launch) / Math.max(1e-6, a.at - launch));
     const front = origin + (r.len - origin) * f;
@@ -368,6 +378,65 @@ function drawBoss(g: CanvasRenderingContext2D, G: Geometry & { lookX: number; lo
 }
 
 /**
+ * A piece split off the boss: a small spiked star that springs from where the boss was to the
+ * attack's side, throws the attack from there, and melts back into the boss when it lands on it.
+ * With reduced motion it fades in on its side instead of flying.
+ */
+function drawPiece(g: CanvasRenderingContext2D, G: Geometry, moves: readonly BossMove[], v: ArenaView, p: Piece, pulse: number): void {
+  const [ax, ay] = station(G, p.side);
+  let x = ax;
+  let y = ay;
+  let size = 1;
+  let fade = 1;
+  if (p.state === "fly") {
+    if (v.reducedMotion) fade = p.k;
+    else {
+      // Swing around the player like a hop, from where the boss stood as the piece broke off.
+      const from = bossBody(G, moves, p.leaveAt, false);
+      const a0 = Math.atan2(from.y - G.py, from.x - G.px);
+      const r0 = Math.hypot(from.x - G.px, from.y - G.py);
+      const [a1, r1] = polar(G, p.side);
+      let d = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+      if (Math.abs(Math.abs(d) - Math.PI) < 1e-6) d = Math.PI;
+      const e = spring(p.k);
+      const a = a0 + d * e;
+      const r = r0 + (r1 - r0) * Math.min(1, e);
+      x = G.px + Math.cos(a) * r;
+      y = G.py + Math.sin(a) * r;
+      size = 0.6 + 0.4 * Math.min(1, p.k * 2);
+    }
+  } else if (p.state === "merge") {
+    size = 1 - p.k;
+    fade = 1 - p.k;
+  }
+  const r = G.br * 0.5 * size * (1 + 0.07 * pulse);
+  if (r <= 0) return;
+  const turn = -v.t * 1.4;
+  g.fillStyle = alpha(PURPLE, 0.95 * fade);
+  g.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const q = i % 2 ? r * 0.62 : r;
+    const a = turn + (i * Math.PI) / 6;
+    if (i) g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+    else g.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+  }
+  g.closePath();
+  g.fill();
+  g.fillStyle = alpha(BONE, fade);
+  g.beginPath();
+  g.arc(x, y, r * 0.28, 0, Math.PI * 2);
+  g.fill();
+  // The boss taking it back: a bright ring blows outward.
+  if (p.state === "merge" && !v.reducedMotion) {
+    g.strokeStyle = alpha(PURPLE_HI, 1 - p.k);
+    g.lineWidth = 3 * G.s;
+    g.beginPath();
+    g.arc(ax, ay, G.br * (0.6 + 0.9 * p.k), 0, Math.PI * 2);
+    g.stroke();
+  }
+}
+
+/**
  * A wave of small blocks along one screen edge, springing in from the edge one after another,
  * starting beside the boss and running outward. Drawn under the lanes: it never hurts.
  */
@@ -430,8 +499,9 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     g.translate(dx * kick, dy * kick);
   }
 
-  if (!v.reducedMotion && !outro) for (const wave of v.timeline ? wavesAt(v.timeline, moves, v.t) : []) drawWave(g, G, wave.side, wave.age);
+  if (!v.reducedMotion && !outro) for (const wave of v.timeline ? wavesAt(v.timeline, moves, v.t, true) : []) drawWave(g, G, wave.side, wave.age);
   for (const a of attacks) drawAttack(g, G, moves, v.t, a, v.verdicts.get(a.id));
+  if (!outro) for (const p of piecesAt(splitsFor(v.timeline, moves), v.t)) drawPiece(g, G, moves, v, p, pulse);
   if (outro?.kind === "won") drawBossDeath(g, G, outro.progress, v.reducedMotion);
   else {
     // Draw the boss at the origin inside its squash and stretch, which keeps its area.
