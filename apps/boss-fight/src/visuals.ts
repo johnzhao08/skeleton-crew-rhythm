@@ -682,3 +682,37 @@ export function shockFronts(f: number, count = 3): number[] {
   const lead = clamp01(f);
   return Array.from({ length: count }, (_, i) => Math.max(0, lead - i * SHOCK_GAP));
 }
+
+/**
+ * Where the maestro is drawn at song time t: its station `home`, plus the idle float, blended
+ * toward the roam path in long quiet stretches. The blend runs along an arc around the player
+ * (angle and distance), so it never passes through them. It depends on song time alone, so when
+ * the fight ends and song time freezes, the death plays where the maestro floated to.
+ * `idleClock` floats it on the menu and title, where there is no timeline.
+ */
+export function maestroSpot(home: { x: number; y: number }, timeline: CueTimeline | null, t: number, o: { area: RoamArea; br: number; reducedMotion: boolean; idleClock?: number }): { x: number; y: number; sway: number } {
+  const { px, py } = o.area;
+  const float = idleFloat(timeline, timeline ? t : (o.idleClock ?? t));
+  const drift = o.reducedMotion ? 0.3 : 1;
+  let x = home.x + float.x * 0.9 * o.br * drift;
+  let y = home.y + float.y * 0.6 * o.br * drift;
+  const roam = o.reducedMotion ? null : roamAt(timeline, t, o.area);
+  if (roam && roam.amount > 0) {
+    const a0 = Math.atan2(y - py, x - px);
+    const r0 = Math.hypot(x - px, y - py);
+    const a1 = Math.atan2(roam.y - py, roam.x - px);
+    const r1 = Math.hypot(roam.x - px, roam.y - py);
+    const a = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * roam.amount;
+    const r = r0 + (r1 - r0) * roam.amount;
+    x = px + Math.cos(a) * r;
+    y = py + Math.sin(a) * r;
+  }
+  return { x, y, sway: float.amount ? float.x * 0.12 * drift : 0 };
+}
+
+/**
+ * The clock the boss's own motion (spin, orbit, ghost sway) runs on. In a fight or take that is
+ * song time. On the menu and title there is no timeline and song time stands still, so the boss
+ * idles on the wall clock instead; nothing is judged there.
+ */
+export const bossClock = (timeline: CueTimeline | null, t: number, idleClock?: number): number => (timeline ? t : (idleClock ?? t));
