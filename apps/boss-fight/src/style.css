@@ -155,10 +155,10 @@ button.go:disabled kbd.hint { opacity: 0.6; }
 .stage-card[hidden] { display: none; }
 @keyframes card-in { from { opacity: 0; transform: translate(-12px, -50%); } }
 
-/* Menu: the boss cards and the author card in a row; the selected one lifts, turns bone-edged and shows its key. */
+/* Menu: two boss cards side by side, the author card as a strip under them; the selected one lifts, turns bone-edged and shows its key. */
 .menu-card { width: min(640px, calc(50vw - 150px)); }
 .menu-card h1 { font-size: clamp(36px, 4vw, 60px); }
-.bosses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; }
+.bosses { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
 .boss {
   position: relative;
   display: flex;
@@ -187,7 +187,9 @@ button.go:disabled kbd.hint { opacity: 0.6; }
 .pick-hint { position: absolute; top: 16px; right: 16px; visibility: hidden; }
 .boss[data-on] .pick-hint { visibility: visible; }
 .menu-keys kbd { font-size: 10px; }
-/* The author card's emblem takes the selected boss's colours. */
+/* The author card spans both columns, emblem beside its text. It takes the selected boss's colours. */
+.boss.author { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; }
+.boss.author .emblem { grid-row: span 2; margin-bottom: 0; }
 .author .e-ground { fill: var(--ink-3); }
 .author .e-wave { fill: var(--danger); }
 .author .e-rec { fill: var(--bone); }
