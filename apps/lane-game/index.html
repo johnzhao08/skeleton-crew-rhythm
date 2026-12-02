@@ -19,7 +19,8 @@
     <div class="corner">
       <button id="stop" class="ghost" hidden>Stop <kbd>Esc</kbd></button>
       <button id="songs" class="ghost" hidden>Songs <kbd>Esc</kbd></button>
-      <button id="panel-toggle" class="ghost" aria-controls="panel" aria-expanded="false">Setup</button>
+      <button id="toggle-calibration" class="ghost" aria-controls="panel-calibration" aria-expanded="false">Calibration</button>
+      <button id="toggle-setup" class="ghost" aria-controls="panel-setup" aria-expanded="false">Setup</button>
     </div>
 
     <section id="hud" class="hud" hidden aria-label="Score">
@@ -125,22 +126,19 @@
         </div>
         <div class="res-actions">
           <button id="again" class="go">Retry <kbd>Enter</kbd></button>
+          <button id="res-calibration">Calibration</button>
           <button id="res-setup">Setup</button>
           <button id="res-songs">Songs</button>
         </div>
       </div>
     </section>
 
-    <aside id="panel" class="panel" hidden aria-labelledby="panel-title">
+    <aside id="panel-calibration" class="panel" hidden aria-labelledby="head-calibration">
       <div class="panel-head">
-        <h2 id="panel-title">Setup</h2>
-        <button id="panel-close" class="ghost" aria-label="Close setup">Close</button>
+        <h2 id="head-calibration">Calibration</h2>
+        <button id="close-calibration" class="ghost" aria-label="Close calibration">Close</button>
       </div>
 
-      <h2>Keys</h2>
-      <p class="fine"><kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>Space</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, one per lane. Hold a key through a hold note and let go at its end.</p>
-
-      <h2>Calibration</h2>
       <p class="fine">Tap any lane key on each of 16 clicks to measure your setup, then adjust by hand. Note times in the chart never change.</p>
       <div class="row">
         <label class="field">Setup <input id="setup" size="10" /></label>
@@ -151,6 +149,16 @@
       <label class="slider"><span>Input offset</span> <input id="in-off" type="range" min="-200" max="200" value="0" /> <output id="in-off-v">0 ms</output></label>
       <label class="slider"><span>Visual offset</span> <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
       <div class="row"><button id="cal-save">Save for this setup</button><span id="cal-status" class="fine"></span></div>
+    </aside>
+
+    <aside id="panel-setup" class="panel" hidden aria-labelledby="head-setup">
+      <div class="panel-head">
+        <h2 id="head-setup">Setup</h2>
+        <button id="close-setup" class="ghost" aria-label="Close setup">Close</button>
+      </div>
+
+      <h2>Keys</h2>
+      <p class="fine"><kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>Space</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, one per lane. Hold a key through a hold note and let go at its end.</p>
 
       <h2>Charts</h2>
       <div class="row">
