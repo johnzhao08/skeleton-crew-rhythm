@@ -453,14 +453,15 @@ const draftSlams = () => (draftHere() && author.chart?.cues.filter((c) => c.kind
 
 /** Enable the author screen's buttons for the current song, draft and boss track. */
 function refreshAuthor(): void {
-  const has = draftHere() && !!author.chart?.cues.length && !author.recording;
+  // While analysis, take startup or an upload is pending, nothing on this screen may change the draft.
+  const has = draftHere() && !!author.chart?.cues.length && !author.recording && !pending;
   button("author-record").disabled = pending || (!authorTrack && !author.recording);
-  button("author-undo").disabled = !draftHere() || !author.canUndo || author.recording;
+  button("author-undo").disabled = !draftHere() || !author.canUndo || author.recording || pending;
   button("author-clear").disabled = button("author-export").disabled = !has;
   // The draft fights on its own track, so the boss's song need not have loaded.
   button("author-fight").disabled = !draftSlams() || pending || author.recording;
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-boss"], input[name="author-song"]')) r.disabled = pending;
-  $<HTMLInputElement>("author-audio").disabled = pending;
+  $<HTMLInputElement>("author-audio").disabled = $<HTMLInputElement>("author-clicks").disabled = pending;
 }
 
 function authorStatus(text: string): void {
@@ -592,8 +593,8 @@ $("author-fight").onclick = () => {
 };
 
 $("author-record").onclick = () => void (author.recording ? finishTake() : startTake().catch((err) => authorStatus(`Could not record: ${(err as Error).message}`)));
-$("author-undo").onclick = () => draftHere() && author.undo() && showDraft("Take undone.");
-$("author-clear").onclick = () => draftHere() && (author.clear(), showDraft("Cleared."));
+$("author-undo").onclick = () => !pending && draftHere() && author.undo() && showDraft("Take undone.");
+$("author-clear").onclick = () => !pending && draftHere() && (author.clear(), showDraft("Cleared."));
 $("author-export").onclick = () => {
   const out = draftHere() ? author.export() : null;
   if (!out) return;
