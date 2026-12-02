@@ -1,4 +1,4 @@
-// The Drum Lich's screens. Every rule and timing decision lives in the skeleton:
+// The Drum Star's screens. Every rule and timing decision lives in the skeleton:
 // the engine (Calibrator, PlaySession, compareHitch), the editor (AuthoringSession)
 // and the fight's game settings (src/game.ts). This file only draws and forwards input.
 import { Calibrator, compareHitch, CueTimeline, inputSongTime, InterruptionWatcher, matchRecording, PlaySession, RhythmRuntime, scheduleClick, visualSongTime, type Chart, type Judgement, type Verdict } from "@skeleton-crew/engine";
