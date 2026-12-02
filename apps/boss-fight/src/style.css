@@ -155,10 +155,10 @@ button.go:disabled kbd.hint { opacity: 0.6; }
 .stage-card[hidden] { display: none; }
 @keyframes card-in { from { opacity: 0; transform: translate(-12px, -50%); } }
 
-/* Menu: two boss cards side by side; the selected one lifts, turns bone-edged and shows its key. */
+/* Menu: the boss cards and the author card in a row; the selected one lifts, turns bone-edged and shows its key. */
 .menu-card { width: min(640px, calc(50vw - 150px)); }
 .menu-card h1 { font-size: clamp(36px, 4vw, 60px); }
-.bosses { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
+.bosses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; }
 .boss {
   position: relative;
   display: flex;
@@ -187,6 +187,35 @@ button.go:disabled kbd.hint { opacity: 0.6; }
 .pick-hint { position: absolute; top: 16px; right: 16px; visibility: hidden; }
 .boss[data-on] .pick-hint { visibility: visible; }
 .menu-keys kbd { font-size: 10px; }
+/* The author card's emblem takes the selected boss's colours. */
+.author .e-ground { fill: var(--ink-3); }
+.author .e-wave { fill: var(--danger); }
+.author .e-rec { fill: var(--bone); }
+.author .e-player { fill: var(--orange); }
+
+/* Author screen: a stage card like the title card, with the boss and song as radio chips. */
+.author-card { width: min(560px, calc(50vw - 150px)); gap: 16px; }
+.author-card h1 { font-size: clamp(36px, 4vw, 60px); }
+.choices { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
+.choices legend { padding: 0; margin-bottom: 8px; font: 700 13px var(--display); color: var(--danger-hi); }
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease), background 160ms var(--ease);
+}
+.choice:hover { border-color: var(--danger-hi); }
+.choice:has(:checked) { background: var(--ink-3); border-color: var(--bone); }
+.choice:has(:focus-visible) { outline: 2px solid var(--danger-hi); outline-offset: 3px; }
+.choice input { margin: 0; }
+.choice input:focus-visible { outline: none; }
+.choice .by { color: var(--mute); }
 
 h1 {
   margin: 0;
