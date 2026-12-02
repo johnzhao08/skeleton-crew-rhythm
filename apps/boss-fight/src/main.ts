@@ -4,10 +4,10 @@
 import { Calibrator, compareHitch, CueTimeline, inputSongTime, InterruptionWatcher, matchRecording, PlaySession, RhythmRuntime, scheduleClick, visualSongTime, type Chart, type Judgement, type Verdict } from "@skeleton-crew/engine";
 import { AuthoringSession, fetchTrack, importChart, openTrack, trackFor, type Track } from "@skeleton-crew/editor";
 import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
-import { BOSSES, type BossDef, type BossId, type SongInfo } from "./bosses.ts";
+import { AUTHOR_SONGS, BOSSES, bossById, defaultAuthorSong, type AuthorSong, type BossDef, type SongInfo } from "./bosses.ts";
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { cardClick, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
+import { cardClick, MENU_CARDS, menuStep, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
 import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -23,8 +23,14 @@ const author = new AuthoringSession(FIGHT.plugin, FIGHT.recording, { worker: () 
 let song: Track | null = null;
 let boss: BossDef = BOSSES[0]!;
 let screen: Screen = "menu";
-const tracks = new Map<BossId, Promise<Track>>();
+/** The selected menu card: a boss id, or "author". */
+let menuSel: string = boss.id;
+/** Each bundled song's track, keyed by its file, shared by the fights and the author screen. */
+const tracks = new Map<string, Promise<Track>>();
 let custom: Track | null = null;
+/** The song chosen on the author screen, and its track once loaded. */
+let authorSong: AuthorSong["id"] = defaultAuthorSong(boss.id);
+let authorTrack: Track | null = null;
 let current: Song | null = null;
 let timeline: CueTimeline | null = null;
 let score: Score | null = null;
@@ -69,10 +75,11 @@ function navigate(action: Action): void {
   screen = nextScreen(screen, action);
   $("menu-card").hidden = screen !== "menu";
   $("title-card").hidden = screen !== "title";
+  $("author-card").hidden = screen !== "author";
   if (screen !== "end") $("end-card").hidden = true;
   for (const p of PANELS) $(`toggle-${p}`).hidden = !panelAllowed(screen, p);
   if (!setupAllowed(screen)) showPanel(null);
-  if (screen === "menu" || screen === "title") {
+  if (screen === "menu" || screen === "title" || screen === "author") {
     // Back from a fight: the arena idles with the boss whole and the player at full health.
     if (outroTimer) clearTimeout(outroTimer);
     outro = null;
@@ -80,10 +87,10 @@ function navigate(action: Action): void {
     playerHits = [];
     if (current) score = FIGHT.newScore(current.notes.map(FIGHT.damage));
   }
-  if (screen === "menu") cardOf(boss).querySelector<HTMLElement>(".pick")!.focus({ preventScroll: true });
+  if (screen === "menu") cardOf(menuSel).querySelector<HTMLElement>(".pick")!.focus({ preventScroll: true });
 }
 
-const cardOf = (b: BossDef) => document.querySelector<HTMLElement>(`.boss[data-id="${b.id}"]`)!;
+const cardOf = (id: string) => document.querySelector<HTMLElement>(`.boss[data-id="${id}"]`)!;
 const link = (href: string, text: string) => Object.assign(document.createElement("a"), { href, textContent: text });
 
 /** The licensor's credit with the licence linked, then where the file came from and how it was changed. */
@@ -93,17 +100,28 @@ function credit(s: SongInfo): (Node | string)[] {
   return [before, link(s.licence.url, key), `${after} · `, link(s.source, `from ${new URL(s.source).hostname.replace(/^www\./, "")}`), s.changes ? ` · ${s.changes}.` : ""];
 }
 
+/** A bundled song's track, fetched once; a failed fetch is forgotten so the next use retries. */
+function loadSong(s: SongInfo): Promise<Track> {
+  let track = tracks.get(s.file);
+  if (!track) {
+    const t = fetchTrack(ctx, new URL(s.file, document.baseURI), s.file.split("/").at(-1)!);
+    tracks.set(s.file, (track = t));
+    t.catch(() => tracks.get(s.file) === t && tracks.delete(s.file));
+  }
+  return track;
+}
+
 /** Select a boss: the page takes its colours, and its song and bundled chart load for Setup and the fight. */
 function selectBoss(b: BossDef): void {
   // The panels work on the selected boss, so the choice is locked while one is open.
-  if ((b === boss && tracks.has(b.id)) || openPanel !== null) return;
+  if ((b === boss && tracks.has(b.song.file)) || openPanel !== null) return;
   boss = b;
   document.documentElement.dataset.boss = b.id;
-  for (const x of BOSSES) cardOf(x).toggleAttribute("data-on", x === b);
+  for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-boss"]')) r.checked = r.value === b.id;
   $("title").textContent = b.name;
   $("lede").textContent = `Survive to the end of the song. Each parry reflects its slam onto the ${b.name.split(" ").at(-1)!.toLowerCase()}, and the damage you reflect is your score.`;
   $("artist").textContent = b.song.artist;
-  $("jacket").innerHTML = cardOf(b).querySelector("svg")!.innerHTML;
+  $("jacket").innerHTML = cardOf(b.id).querySelector("svg")!.innerHTML;
   $("title-credit").replaceChildren(...credit(b.song));
   song = current = timeline = score = null;
   $("song-title").textContent = b.song.title;
@@ -111,30 +129,52 @@ function selectBoss(b: BossDef): void {
   $("chart-info").textContent = "";
   button("start").disabled = true;
   $("status").textContent = "Loading the song…";
-  let track = tracks.get(b.id);
-  if (!track) tracks.set(b.id, (track = fetchTrack(ctx, new URL(b.song.file, document.baseURI), b.song.file.split("/").at(-1)!)));
-  track
+  refreshAuthor();
+  loadSong(b.song)
     .then((t) => {
       if (boss !== b) return;
       song = t;
       useChart(b.chart, "bundled encounter");
       showStatus();
+      refreshAuthor();
     })
     .catch((err) => {
-      if (tracks.get(b.id) === track) tracks.delete(b.id);
       if (boss === b) $("status").textContent = `Could not prepare the track: ${(err as Error).message}`;
     });
 }
 
-function choose(b: BossDef): void {
+/** Select a menu card; a boss card also selects its boss. */
+function selectCard(id: string): void {
+  menuSel = id;
+  for (const c of MENU_CARDS) cardOf(c).toggleAttribute("data-on", c === id);
+  const b = bossById(id);
+  if (b) selectBoss(b);
+}
+
+/** Enter the selected menu card: a boss opens its title card, the author card its screen. */
+function enter(id: string): void {
   if (screen !== "menu" || play.active || author.recording) return;
-  selectBoss(b);
+  if (id === "author") return enterAuthor();
+  selectBoss(bossById(id)!);
   navigate("choose");
   button("start").focus({ preventScroll: true });
 }
 
+for (const id of MENU_CARDS) {
+  const card = cardOf(id);
+  const pick = card.querySelector<HTMLElement>(".pick")!;
+  // Keyboard focus (Tab, arrows) selects; a mouse press focuses too, but leaves selecting to the click.
+  pick.onfocus = () => pick.matches(":focus-visible") && screen === "menu" && !play.active && !author.recording && selectCard(id);
+  // Anywhere on the card: the first click selects it, a click on the selected card enters it. Links keep their own click.
+  card.onclick = (e) => {
+    if ((e.target as HTMLElement).closest("a") || screen !== "menu" || play.active || author.recording) return;
+    if (cardClick(menuSel, id) === "enter") return enter(id);
+    selectCard(id);
+    pick.focus({ preventScroll: true });
+  };
+}
 for (const b of BOSSES) {
-  const card = cardOf(b);
+  const card = cardOf(b.id);
   const n = FIGHT.load(b.chart).notes.length;
   const beats = b.chart.beats;
   const bpm = Math.round((60 * (beats.length - 1)) / (beats.at(-1)!.time - beats[0]!.time));
@@ -144,16 +184,6 @@ for (const b of BOSSES) {
   field("artist").textContent = b.song.artist;
   field("meta").textContent = `${n} slams · ${bpm} BPM · ${bpm >= 140 ? "fast" : "steady"}`;
   field("credit").replaceChildren(...credit(b.song));
-  const pick = field("name");
-  // Keyboard focus (Tab, arrows) selects; a mouse press focuses too, but leaves selecting to the click.
-  pick.onfocus = () => pick.matches(":focus-visible") && screen === "menu" && !play.active && !author.recording && selectBoss(b);
-  // Anywhere on the card: the first click selects this boss, a click on the selected boss enters it. Links keep their own click.
-  card.onclick = (e) => {
-    if ((e.target as HTMLElement).closest("a") || screen !== "menu" || play.active || author.recording) return;
-    if (cardClick(boss.id, b.id) === "enter") return choose(b);
-    selectBoss(b);
-    pick.focus({ preventScroll: true });
-  };
 }
 $("music-credits").replaceChildren(...BOSSES.flatMap((b, i) => [i ? document.createElement("br") : "", "Music: ", ...credit(b.song)]));
 for (const el of document.querySelectorAll<HTMLElement>(".to-menu")) el.onclick = () => navigate("back");
@@ -162,7 +192,8 @@ for (const el of document.querySelectorAll<HTMLElement>(".to-menu")) el.onclick 
 function useChart(chart: Chart, source: string): void {
   const next = FIGHT.load(chart);
   if (!next.ok || !next.notes.length) return notice(`Cannot fight this chart (${source}): ${next.errors.slice(0, 3).join("; ") || "it has no judged slams"}`);
-  const track = trackFor(chart, [custom], song);
+  // A draft may be on another boss's song or an upload: its own recording picks the audio.
+  const track = trackFor(chart, [author.track, custom], song);
   if (track) runtime.setBuffer(track.buffer);
   songEnd = track?.buffer.duration ?? chart.recording.duration ?? 0;
   const match = track ? matchRecording(chart.recording, track.recording) : null;
@@ -397,25 +428,76 @@ $("replay").onclick = () => {
 };
 
 // ---------- Authoring ----------
-/** The draft belongs to the track it was recorded on: another boss's draft is not offered here. */
-const draftHere = () => !!author.track && author.track === (custom ?? song);
+/** The draft belongs to the track it was recorded on: a draft on another song is not offered here. */
+const draftHere = () => !!author.track && author.track === authorTrack;
+const draftSlams = () => (draftHere() && author.chart?.cues.filter((c) => c.kind === "slam").length) || 0;
+
+/** Enable the author screen's buttons for the current song, draft and boss track. */
+function refreshAuthor(): void {
+  const has = draftHere() && !!author.chart?.cues.length && !author.recording;
+  button("author-record").disabled = !authorTrack && !author.recording;
+  button("author-undo").disabled = !draftHere() || !author.canUndo || author.recording;
+  button("author-clear").disabled = button("author-export").disabled = !has;
+  // The boss's own track must have loaded first, or its late arrival would swap the bundled chart back in.
+  button("author-fight").disabled = !draftSlams() || !song || author.recording;
+}
 
 function authorStatus(text: string): void {
   $("author-status").textContent = text;
-  const has = draftHere() && !!author.chart?.cues.length && !author.recording;
-  button("author-undo").disabled = !draftHere() || !author.canUndo || author.recording;
-  button("author-clear").disabled = button("author-export").disabled = !has;
+  refreshAuthor();
 }
 
+/** Choose the song to author on. Its track loads in the background; Record waits for it. */
+function selectSong(id: AuthorSong["id"]): void {
+  authorSong = id;
+  for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-song"]')) r.checked = r.value === id;
+  const entry = AUTHOR_SONGS.find((s) => s.id === id);
+  authorTrack = id === "custom" ? custom : null;
+  const away = !!author.chart?.cues.length && !draftHere() ? " Your draft is on another song: switch back to keep editing it." : "";
+  if (!entry || !("song" in entry)) return authorStatus(custom ? `${custom.recording.name} loaded.${away}` : `Choose an audio file to author on.${away}`);
+  authorStatus(`Loading the song…${away}`);
+  loadSong(entry.song)
+    .then((t) => {
+      if (authorSong !== id) return;
+      authorTrack = t;
+      if (draftHere()) showDraft("");
+      else authorStatus(away.trim());
+    })
+    .catch((err) => authorSong === id && authorStatus(`Could not load the song: ${(err as Error).message}`));
+}
+
+/** Open the author screen on the selected boss. A draft keeps its song; without one, the boss's own song. */
+function enterAuthor(): void {
+  navigate("author");
+  if (!author.chart?.cues.length) selectSong(defaultAuthorSong(boss.id));
+  else selectSong(authorSong);
+  document.querySelector<HTMLInputElement>('input[name="author-boss"]:checked')?.focus({ preventScroll: true });
+}
+
+for (const b of BOSSES) {
+  const label = Object.assign(document.createElement("label"), { className: "choice" });
+  const radio = Object.assign(document.createElement("input"), { type: "radio", name: "author-boss", value: b.id, checked: b === boss });
+  radio.onchange = () => radio.checked && selectBoss(b);
+  label.append(radio, ` ${b.name}`);
+  $("author-bosses").append(label);
+}
+for (const entry of AUTHOR_SONGS) {
+  if (!("song" in entry)) continue;
+  const label = Object.assign(document.createElement("label"), { className: "choice" });
+  const radio = Object.assign(document.createElement("input"), { type: "radio", name: "author-song", value: entry.id });
+  label.append(radio, ` ${entry.song.title} `, Object.assign(document.createElement("span"), { className: "by", textContent: entry.song.artist }));
+  $("author-songs").querySelector('input[value="custom"]')!.closest("label")!.before(label);
+}
+for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-song"]')) r.onchange = () => r.checked && selectSong(r.value as AuthorSong["id"]);
+
 async function startTake(): Promise<void> {
-  const track = custom ?? song;
+  const track = authorTrack;
   if (!track || play.active || author.recording || nextScreen(screen, "record") !== "take") return;
   calibrator.cancelTapTest();
   if (ctx.state !== "running") await ctx.resume();
-  const b = boss;
   await author.open(track, (p) => authorStatus(`Finding beats and drums… ${Math.round(p.fraction * 100)}%`));
-  // The analysis can take seconds: start nothing if the boss or screen changed meanwhile.
-  if (boss !== b || (custom ?? song) !== track || play.active || author.recording || nextScreen(screen, "record") !== "take") return authorStatus("");
+  // The analysis can take seconds: start nothing if the song or screen changed meanwhile.
+  if (authorTrack !== track || play.active || author.recording || nextScreen(screen, "record") !== "take") return authorStatus("");
   runtime.calibration = calibrator.calibration;
   const draft = FIGHT.load(author.chart!).compiled;
   // START lands on the first moment a slam's windup still fits inside the song. Presses before
@@ -450,17 +532,24 @@ function finishTake(): void {
   go = null;
   pressAt = -Infinity;
   pressDir = null;
-  // Back to the menu with Author attacks open; choosing this boss fights the chart just recorded.
+  // Back to the author screen; Fight this chart fights the draft just recorded.
   navigate("finish");
   showDraft(`Take added ${ids.filter((id) => id.startsWith("slam")).length} attacks.`);
+  button("author-record").focus({ preventScroll: true });
 }
 
 function showDraft(prefix: string): void {
   const slams = (draftHere() && author.chart?.cues.filter((c) => c.kind === "slam")) || [];
-  authorStatus(`${prefix} Chart: ${slams.length} attacks, ${slams.filter((c) => c.at.type === "onset").length} on drum hits.`);
+  authorStatus(`${prefix} Chart: ${slams.length} attacks, ${slams.filter((c) => c.at.type === "onset").length} on drum hits.`.trim());
   useChart(slams.length ? author.chart! : boss.chart, slams.length ? "authored chart" : "bundled encounter");
-  showPanel("authoring");
 }
+
+// A boss change on this screen loads that boss's bundled chart, so the draft goes back in first.
+$("author-fight").onclick = () => {
+  if (!draftSlams() || !song) return;
+  useChart(author.chart!, "authored chart");
+  void startFight();
+};
 
 $("author-record").onclick = () => void (author.recording ? finishTake() : startTake().catch((err) => authorStatus(`Could not record: ${(err as Error).message}`)));
 $("author-undo").onclick = () => draftHere() && author.undo() && showDraft("Take undone.");
@@ -483,6 +572,7 @@ $<HTMLInputElement>("author-audio").onchange = async (e) => {
   if (!f || play.active || author.recording) return;
   try {
     custom = await openTrack(ctx, f.name, await f.arrayBuffer());
+    selectSong("custom");
     authorStatus(`${f.name} loaded. Record a take to author on it.`);
   } catch (err) {
     authorStatus(`Could not open ${f.name}: ${(err as Error).message}`);
@@ -557,28 +647,28 @@ function showStatus(): void {
 // judged from the event's own timestamp whenever this handler happens to run.
 function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   const el = e.target as HTMLElement;
-  // Enter chooses the selected boss on the menu and starts the fight from the title and end
-  // screens. A focused button or link handles Enter itself, and nothing happens while typing
-  // or while a menu panel is open. Escape closes the open panel, else goes back to the menu;
-  // on the menu, A/D and the left and right arrows move the selection.
-  const typing = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
+  // Enter enters the selected menu card and starts the fight from the title and end screens.
+  // A focused button or link handles Enter itself, and nothing happens while typing or while
+  // a menu panel is open. Escape closes the open panel, else goes back to the menu; on the
+  // menu, A/D and the left and right arrows move the selection. Radios and checkboxes are not typing.
+  const typing = (el.tagName === "INPUT" && !["radio", "checkbox"].includes((el as HTMLInputElement).type)) || el.tagName === "TEXTAREA" || el.isContentEditable;
   if (e.code === "Escape" && type === "down" && openPanel) return showPanel(null);
   const free = type === "down" && openPanel === null && !typing && !e.repeat;
   if (e.code === "Enter" || e.code === "NumpadEnter") {
     if (free && el.tagName !== "BUTTON" && el.tagName !== "A") {
       e.preventDefault();
-      if (screen === "menu") choose(boss);
+      if (screen === "menu") enter(menuSel);
       else if (!$("title-card").hidden || !$("end-card").hidden) void startFight();
     }
     return;
   }
-  if (e.code === "Escape" && free && (screen === "title" || screen === "end")) return navigate("back");
+  if (e.code === "Escape" && free && (screen === "title" || screen === "end" || screen === "author")) return navigate("back");
   const step = ({ ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 } as Record<string, number | undefined>)[e.code];
   if (step && free && screen === "menu" && !play.active && !author.recording) {
     e.preventDefault();
-    const next = BOSSES[Math.max(0, Math.min(BOSSES.length - 1, BOSSES.indexOf(boss) + step))]!;
+    const next = menuStep(menuSel, step as -1 | 1);
     cardOf(next).querySelector<HTMLElement>(".pick")!.focus({ preventScroll: true });
-    selectBoss(next);
+    selectCard(next);
     return;
   }
   if (el.tagName === "INPUT" && (el as HTMLInputElement).type !== "range") return;
@@ -638,6 +728,6 @@ function frame(): void {
 }
 
 showProfile();
-selectBoss(boss);
+selectCard(boss.id);
 navigate("back");
 requestAnimationFrame(frame);
