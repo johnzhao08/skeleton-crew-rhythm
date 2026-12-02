@@ -297,7 +297,7 @@ function drawShock(g: CanvasRenderingContext2D, G: Geometry, dir: Direction, ori
   g.restore();
 }
 
-/** The Drum Lich: a spiked purple star with one eye, breathing on the beat. */
+/** The Drum Star: a spiked purple star with one eye, breathing on the beat. */
 /**
  * The boss's death: it seizes and flashes bone, then bursts into its spikes,
  * which fly out and fade, while two purple rings blow outward.
