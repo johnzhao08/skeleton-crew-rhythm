@@ -795,7 +795,7 @@ function frame(): void {
     go: play.active || author.recording ? go : null,
     goLabel: author.recording ? "START" : "FIGHT",
     span: play.active || outro ? span : null,
-    outro: outro ? { kind: outro.kind, progress: outroProgress(outro.startMs, performance.now()) } : null,
+    outro: outro ? { kind: outro.kind, progress: outroProgress(outro.startMs, performance.now()), since: (performance.now() - outro.startMs) / 1000 } : null,
     idleClock: performance.now() / 1000,
     boss,
   });
