@@ -22,3 +22,6 @@ export const panelAllowed = (screen: Screen, _panel: Panel): boolean => setupAll
 
 /** The screen an action leads to; an action not in the table leaves the screen unchanged. */
 export const nextScreen = (screen: Screen, action: Action): Screen => MOVES[screen]?.[action] ?? screen;
+
+/** A click on a menu card: a boss not yet selected becomes selected; a click on the selected boss enters its fight. */
+export const cardClick = (selected: string, clicked: string): "select" | "enter" => (selected === clicked ? "enter" : "select");
