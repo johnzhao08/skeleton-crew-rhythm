@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_SECONDS, MAX_UPLOAD_BYTES, MIN_SECONDS, THEME_KEY, checkAudioFile, checkDuration, loadThemeChoice, saveThemeChoice, songTitle,
+  CUSTOM_TITLE, MAX_SECONDS, MAX_UPLOAD_BYTES, MIN_SECONDS, THEME_KEY, UPLOAD, checkAudioFile, checkDuration, customSongs, defaultCustomSong,
+  loadThemeChoice, saveThemeChoice, songTitle,
 } from "../src/custom.ts";
 import type { ThemeId } from "../src/themes.ts";
 
@@ -76,8 +77,30 @@ describe("songTitle", () => {
     expect(long.length).toBe(40);
   });
 
-  it("falls back to Your song when nothing is left", () => {
-    for (const n of [".mp3", "", "   .wav"]) expect(songTitle(n)).toBe("Your song");
+  it("falls back to Custom when nothing is left", () => {
+    expect(CUSTOM_TITLE).toBe("Custom");
+    for (const n of [".mp3", "", "   .wav"]) expect(songTitle(n)).toBe("Custom");
+  });
+});
+
+describe("custom song choices", () => {
+  const bundled = [
+    { id: "435", title: "4.35", artist: "sdacfn" },
+    { id: "drama", title: "Drama", artist: "Tricks & Traps" },
+  ];
+
+  it("offers each bundled song in order, then an upload", () => {
+    expect(customSongs(bundled)).toEqual([
+      { id: "435", label: "4.35", by: "sdacfn" },
+      { id: "drama", label: "Drama", by: "Tricks & Traps" },
+      { id: UPLOAD, label: "Upload your own", by: "" },
+    ]);
+  });
+
+  it("starts on the first bundled song, or the upload when none ship", () => {
+    expect(defaultCustomSong(bundled)).toBe("435");
+    expect(defaultCustomSong([])).toBe(UPLOAD);
+    expect(customSongs([])).toEqual([{ id: UPLOAD, label: "Upload your own", by: "" }]);
   });
 });
 
