@@ -10,3 +10,6 @@ export const panelAllowed = (screen: Screen, _panel: Panel): boolean => screen !
 
 /** The corner panel buttons show on the menu and song screens. Results has its own buttons. */
 export const cornerToggles = (screen: Screen): boolean => screen === "menu" || screen === "title" || screen === "custom";
+
+/** Results offers a way back to the Custom screen, with its draft, only after a run from it. */
+export const offersCustom = (screen: Screen, entry: string): boolean => screen === "results" && entry === "custom";

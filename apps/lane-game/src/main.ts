@@ -13,7 +13,7 @@ import {
   CUSTOM_TITLE, UPLOAD, checkAudioFile, checkDuration, customSongs, defaultCustomSong, loadThemeChoice, saveThemeChoice, songTitle,
 } from "./custom.ts";
 import { CUSTOM_THEMES, THEMES, applyTheme, cssVars, type Theme, type ThemeId } from "./themes.ts";
-import { PANELS, cornerToggles, panelAllowed, type Panel, type Screen } from "./panels.ts";
+import { PANELS, cornerToggles, offersCustom, panelAllowed, type Panel, type Screen } from "./panels.ts";
 import { BUNDLED, type BundledTrack } from "./tracks.ts";
 import { accuracyText, rollingScore, scoreDigits, songProgress } from "./visuals.ts";
 
@@ -352,6 +352,8 @@ function showResults(s: Score, reason: "ended" | "stopped"): void {
   $("badge-fc").hidden = !(ended && r.fullCombo);
   $("badge-ap").hidden = !(ended && s.notes > 0 && (s.counts.perfect ?? 0) === s.notes);
   show("results");
+  // A Custom run can go straight back to its draft to undo, clear or record again.
+  button("res-custom").hidden = !offersCustom(screen, current.id);
   // Restart the stamp animation for this result.
   $("result").classList.remove("in");
   void $("result").offsetWidth;
@@ -382,6 +384,12 @@ $("again").onclick = () => void start();
 $("stop").onclick = () => (author.recording ? finishTake() : end("stopped"));
 for (const p of PANELS) $(`res-${p}`).onclick = () => setPanel(p);
 $("res-songs").onclick = $("songs").onclick = showMenu;
+$("res-custom").onclick = () => {
+  if (!offersCustom(screen, current.id) || busy()) return;
+  show("custom");
+  showDraft("");
+  button("record").focus({ preventScroll: true });
+};
 
 // ---------- Authoring ----------
 /** The authoring draft, when it was made on the selected song's audio. */

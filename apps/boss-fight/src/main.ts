@@ -7,7 +7,7 @@ import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import { AUTHOR_SONGS, BOSSES, bossById, defaultAuthorSong, type AuthorSong, type BossDef, type SongInfo } from "./bosses.ts";
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { authorControls, cardClick, MENU_CARDS, menuStep, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
+import { authorControls, cardClick, endOffersAuthor, MENU_CARDS, menuStep, nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
 import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -353,6 +353,8 @@ function showEnd(): void {
   if (screen !== "end") return;
   const end = $("end-card");
   end.hidden = false;
+  // A fight on the draft can go straight back to the author screen to undo, clear or record more.
+  button("end-author").hidden = !endOffersAuthor(using?.source);
   const dealt = Math.round(score ? damageTaken(score) : 0);
   const max = Math.round(score?.foe?.max ?? 0);
   $("dealt-max").textContent = String(max);
@@ -545,6 +547,8 @@ $("author-fight").onclick = () => {
   useChart(author.chart!, "authored chart");
   if (using?.chart === author.chart) void startFight();
 };
+
+$("end-author").onclick = () => void (screen === "end" && endOffersAuthor(using?.source) && enterAuthor());
 
 $("author-record").onclick = () => void (author.recording ? finishTake() : startTake().catch((err) => authorStatus(`Could not record: ${(err as Error).message}`)));
 $("author-undo").onclick = () => !pending && draftHere() && author.undo() && showDraft("Take undone.");
