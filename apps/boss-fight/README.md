@@ -1,6 +1,6 @@
 # Boss fights: the Drum Lich and the Phantom Maestro
 
-Rhythm boss fights on two songs. The app opens on a menu: pick a boss with Left/Right, A/D or a click, and press Enter. Each boss winds up two beats before each attack, and the attack lands on the beat. Parry each one to turn it back on the boss. You are the same orange block in both fights; each boss brings its own colour.
+Rhythm boss fights on two songs. The app opens on a menu: pick a boss with a click, Left/Right or A/D, then click it again or press Enter. Each boss winds up two beats before each attack, and the attack lands on the beat. Parry each one to turn it back on the boss. You are the same orange block in both fights; each boss brings its own colour.
 
 ## Bosses and music
 
