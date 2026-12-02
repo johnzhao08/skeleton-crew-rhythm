@@ -3,7 +3,7 @@ import type { Score } from "@skeleton-crew/game";
 import { PLAYER_ORANGE, type BossDef, type Theme } from "./bosses.ts";
 import type { Direction } from "./game.ts";
 import { drawMaestro, drawMaestroDeath, drawWispGhost } from "./maestro.ts";
-import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, launchAt, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
+import { roamAt, attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, idleFloat, launchAt, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -35,6 +35,8 @@ export interface ArenaView {
   outro?: { kind: "won" | "lost"; progress: number } | null;
   /** The boss in view: its look, nameplate and colours. */
   boss: Pick<BossDef, "id" | "name" | "theme">;
+  /** Wall-clock seconds, used only to float the boss on screens with no fight timeline (menu, title). */
+  idleClock?: number;
 }
 
 const PLAYER_SHARDS = shards(7);
@@ -213,7 +215,7 @@ function stationDepth(G: Geometry, dir: Direction): number {
  * An attack from a side the boss is not on (two at once) comes in from the screen edge.
  * When the boss would get there too late, a piece split off it throws the attack from the same spot.
  */
-function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly BossMove[], t: number, a: Attack, verdict: Verdict | undefined): void {
+function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly BossMove[], t: number, a: Attack, verdict: Verdict | undefined, shock = false): void {
   const dir = a.direction ?? "up";
   const r = laneRect(G, dir);
   const fromBoss = a.direction !== null && throwerAt(moves, a.at).side === dir;
@@ -224,6 +226,7 @@ function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly Bo
     const launch = launchAt(moves, a, true);
     if (t < launch) return;
     const f = Math.min(1, (t - launch) / Math.max(1e-6, a.at - launch));
+    if (shock) return drawShock(g, G, dir, origin, shockFronts(f), 0);
     const front = origin + (r.len - origin) * f;
     const [x, y, w, h] = span(r, dir, origin, front);
     g.fillStyle = alpha(DANGER, 0.55);
@@ -238,6 +241,7 @@ function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly Bo
   }
   const p = a.progress;
   const parried = verdict !== undefined && verdict !== "miss";
+  if (!parried && shock) return drawShock(g, G, dir, origin, shockFronts(1), p);
   if (!parried) {
     g.fillStyle = alpha(DANGER, 1 - p * p);
     g.fillRect(...span(r, dir, origin, r.len));
@@ -253,6 +257,43 @@ function drawAttack(g: CanvasRenderingContext2D, G: Geometry, moves: readonly Bo
   g.translate(sx, sy);
   g.rotate(k * Math.PI * 2);
   g.fillRect(-size / 2, -size / 2, size, size);
+  g.restore();
+}
+
+/**
+ * The maestro's attack: concentric crescents bowed toward the player, travelling down the lane.
+ * `fronts` are each arc's share of the way from the thrower (`origin`, along the lane from the
+ * screen edge) to the player's edge, lead first. On a miss (`burst` 0 to 1 through the strike)
+ * the arcs carry on through the player, widening and fading.
+ */
+function drawShock(g: CanvasRenderingContext2D, G: Geometry, dir: Direction, origin: number, fronts: readonly number[], burst: number): void {
+  const r = laneRect(G, dir);
+  // Lane-local axes: x runs from the screen edge toward the player, y across the lane.
+  const ends: Record<Direction, [number, number, number]> = {
+    up: [G.px, 0, Math.PI / 2],
+    down: [G.px, G.h, -Math.PI / 2],
+    left: [0, G.py, 0],
+    right: [G.w, G.py, Math.PI],
+  };
+  const [ox, oy, rot] = ends[dir];
+  const through = burst > 0 ? easeOut(burst) * (G.half * 2 + 20 * G.s) : 0;
+  g.save();
+  g.translate(ox, oy);
+  g.rotate(rot);
+  fronts.forEach((q, i) => {
+    if (q <= 0 && burst === 0) return;
+    const x = origin + (r.len - origin) * q + through;
+    const wide = G.lane * (0.45 + 0.55 * q) * (1 + 0.6 * burst);
+    const bow = G.lane * (0.45 + 0.55 * q) * 0.45;
+    const thick = (i === 0 ? 11 : 8) * G.s;
+    // Tapered at the tips: two curves through the same ends, the outer bowed by `bow`, the inner by `bow - thick`.
+    g.fillStyle = i === 0 ? alpha(DANGER_HI, 1 - burst * burst) : alpha(DANGER, (1 - i * 0.22) * (1 - burst * burst));
+    g.beginPath();
+    g.moveTo(x - bow, -wide);
+    g.quadraticCurveTo(x + bow, 0, x - bow, wide);
+    g.quadraticCurveTo(x + bow - thick * 2, 0, x - bow, -wide);
+    g.fill();
+  });
   g.restore();
 }
 
@@ -481,6 +522,35 @@ function drawWave(g: CanvasRenderingContext2D, G: Geometry, side: Direction, age
   }
 }
 
+/**
+ * The maestro's wave: a filled band from one screen edge whose inner side is a sine, its crests
+ * running in from both ends and swelling as they converge on the boss. Drawn under the lanes.
+ */
+function drawSineWave(g: CanvasRenderingContext2D, G: Geometry, side: Direction, age: number): void {
+  const vertical = side === "left" || side === "right";
+  const len = vertical ? G.h : G.w;
+  const n = Math.max(40, Math.round(len / (6 * G.dpr)));
+  const origin = vertical ? G.py / G.h : G.px / G.w;
+  const env = sineEnvelope(age, n, origin);
+  const wave = sineWave(age, n, origin);
+  const reach = 60 * G.s;
+  // A point `a` along the edge and `d` in from it, on screen.
+  const pt = (a: number, d: number): [number, number] =>
+    side === "left" ? [d, a] : side === "right" ? [G.w - d, a] : side === "up" ? [a, d] : [a, G.h - d];
+  // Never below the edge: the swell holds the band out and the sine rides on it.
+  const depth = env.map((e, i) => reach * (0.55 * e + 0.45 * wave[i]!));
+  const along = (i: number) => ((i + 0.5) / n) * len;
+  g.fillStyle = alpha(DANGER, 0.5);
+  g.beginPath();
+  g.moveTo(...pt(0, 0));
+  g.lineTo(...pt(0, depth[0]!));
+  for (let i = 0; i < n - 1; i++) g.quadraticCurveTo(...pt(along(i), depth[i]!), ...pt((along(i) + along(i + 1)) / 2, (depth[i]! + depth[i + 1]!) / 2));
+  g.lineTo(...pt(len, depth[n - 1]!));
+  g.lineTo(...pt(len, 0));
+  g.closePath();
+  g.fill();
+}
+
 /** Draw the arena. Every shape is a function of song time, the cues, and the verdicts so far. */
 export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   useTheme(v.boss.theme);
@@ -489,6 +559,25 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const base = { w, h, px: w / 2, py: h * 0.6, br: Math.min(w, h) * 0.1 };
   const moves = movesFor(v.timeline);
   const body = bossBody(base, moves, v.t, v.reducedMotion);
+  // The maestro drifts about in quiet stretches; idleFloat is 0 whenever an attack is on, so lanes start at its station.
+  // Song time stands still outside a fight, so the menu and title float on `idleClock` instead; nothing is judged there.
+  const float = v.boss.id === "maestro" && !v.outro ? idleFloat(v.timeline, v.timeline ? v.t : (v.idleClock ?? v.t)) : { amount: 0, x: 0, y: 0 };
+  const drift = v.reducedMotion ? 0.3 : 1;
+  body.x += float.x * 0.9 * base.br * drift;
+  body.y += float.y * 0.6 * base.br * drift;
+  // In a fight's long quiet stretches the maestro roams the whole screen around the player. It leaves and
+  // returns along an arc around the player (angle and distance blended), so it never passes through them.
+  const roam = v.boss.id === "maestro" && !v.outro && !v.reducedMotion ? roamAt(v.timeline, v.t, { w, h, px: base.px, py: base.py, keepOut: base.br * 1.6 + 40 * s, margin: base.br * 1.1, bottom: base.br * 1.2 + 70 * s }) : null;
+  if (roam && roam.amount > 0) {
+    const a0 = Math.atan2(body.y - base.py, body.x - base.px);
+    const r0 = Math.hypot(body.x - base.px, body.y - base.py);
+    const a1 = Math.atan2(roam.y - base.py, roam.x - base.px);
+    const r1 = Math.hypot(roam.x - base.px, roam.y - base.py);
+    const a = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * roam.amount;
+    const r = r0 + (r1 - r0) * roam.amount;
+    body.x = base.px + Math.cos(a) * r;
+    body.y = base.py + Math.sin(a) * r;
+  }
   const G: Geometry = { ...base, s, half: 19 * s, lane: 62 * s, bx: body.x, by: body.y, topY: station(base, "up")[1], dpr };
   const pulse = beatPulse(v.grid, v.t) * (v.reducedMotion ? 0.4 : 1);
   const outro = v.outro ?? null;
@@ -517,8 +606,8 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     g.translate(dx * kick, dy * kick);
   }
 
-  if (!v.reducedMotion && !outro) for (const wave of v.timeline ? wavesAt(v.timeline, moves, v.t, true) : []) drawWave(g, G, wave.side, wave.age);
-  for (const a of attacks) drawAttack(g, G, moves, v.t, a, v.verdicts.get(a.id));
+  if (!v.reducedMotion && !outro) for (const wave of v.timeline ? wavesAt(v.timeline, moves, v.t, true) : []) (v.boss.id === "maestro" ? drawSineWave : drawWave)(g, G, wave.side, wave.age);
+  for (const a of attacks) drawAttack(g, G, moves, v.t, a, v.verdicts.get(a.id), v.boss.id === "maestro");
   if (!outro) for (const p of piecesAt(splitsFor(v.timeline, moves), v.t)) drawPiece(g, G, moves, v, p, pulse);
   if (outro?.kind === "won" && v.boss.id === "maestro") drawMaestroDeath(g, G, outro.progress, v.boss.theme);
   else if (outro?.kind === "won") drawBossDeath(g, G, outro.progress, v.reducedMotion);
@@ -529,6 +618,7 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     g.rotate(body.angle);
     g.scale(body.stretch, 1 / body.stretch);
     g.rotate(-body.angle);
+    if (float.amount) g.rotate(float.x * 0.12 * drift);
     const look = Math.hypot(G.px - G.bx, G.py - G.by) || 1;
     drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, v, attacks, pulse);
     g.restore();
