@@ -7,7 +7,7 @@ import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import { BOSSES, type BossDef, type BossId, type SongInfo } from "./bosses.ts";
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { nextScreen, setupAllowed, type Action, type Screen } from "./screens.ts";
+import { nextScreen, PANELS, panelAllowed, setupAllowed, type Action, type Panel, type Screen } from "./screens.ts";
 import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -64,14 +64,14 @@ function notice(text: string | null): void {
 }
 
 // ---------- Screens and bosses ----------
-/** Move between screens. Only the menu offers Setup; the end card itself appears after the outro. */
+/** Move between screens. Only the menu offers its panels; the end card itself appears after the outro. */
 function navigate(action: Action): void {
   screen = nextScreen(screen, action);
   $("menu-card").hidden = screen !== "menu";
   $("title-card").hidden = screen !== "title";
   if (screen !== "end") $("end-card").hidden = true;
-  $("panel-toggle").hidden = !setupAllowed(screen);
-  if (!setupAllowed(screen)) showPanel(false);
+  for (const p of PANELS) $(`toggle-${p}`).hidden = !panelAllowed(screen, p);
+  if (!setupAllowed(screen)) showPanel(null);
   if (screen === "menu" || screen === "title") {
     // Back from a fight: the arena idles with the boss whole and the player at full health.
     if (outroTimer) clearTimeout(outroTimer);
@@ -95,8 +95,8 @@ function credit(s: SongInfo): (Node | string)[] {
 
 /** Select a boss: the page takes its colours, and its song and bundled chart load for Setup and the fight. */
 function selectBoss(b: BossDef): void {
-  // The drawer works on the selected boss, so the choice is locked while it is open.
-  if ((b === boss && tracks.has(b.id)) || !$("panel").hidden) return;
+  // The panels work on the selected boss, so the choice is locked while one is open.
+  if ((b === boss && tracks.has(b.id)) || openPanel !== null) return;
   boss = b;
   document.documentElement.dataset.boss = b.id;
   for (const x of BOSSES) cardOf(x).toggleAttribute("data-on", x === b);
@@ -443,7 +443,7 @@ function finishTake(): void {
   go = null;
   pressAt = -Infinity;
   pressDir = null;
-  // Back to the menu with Setup open; choosing this boss fights the chart just recorded.
+  // Back to the menu with Author attacks open; choosing this boss fights the chart just recorded.
   navigate("finish");
   showDraft(`Take added ${ids.filter((id) => id.startsWith("slam")).length} attacks.`);
 }
@@ -452,7 +452,7 @@ function showDraft(prefix: string): void {
   const slams = (draftHere() && author.chart?.cues.filter((c) => c.kind === "slam")) || [];
   authorStatus(`${prefix} Chart: ${slams.length} attacks, ${slams.filter((c) => c.at.type === "onset").length} on drum hits.`);
   useChart(slams.length ? author.chart! : boss.chart, slams.length ? "authored chart" : "bundled encounter");
-  showPanel(true);
+  showPanel("authoring");
 }
 
 $("author-record").onclick = () => void (author.recording ? finishTake() : startTake().catch((err) => authorStatus(`Could not record: ${(err as Error).message}`)));
@@ -482,19 +482,26 @@ $<HTMLInputElement>("author-audio").onchange = async (e) => {
   }
 };
 
-// ---------- Setup drawer ----------
-function showPanel(open: boolean): void {
-  if (open && !setupAllowed(screen)) return;
-  const was = !$("panel").hidden;
-  $("panel").hidden = !open;
-  $("panel-toggle").setAttribute("aria-expanded", String(open));
-  // While Setup is open the boss cards behind it take no focus or clicks; focus moves into the drawer and back.
-  $("menu-card").inert = open;
-  if (open && !was) button("panel-close").focus({ preventScroll: true });
-  if (!open && was && screen === "menu") button("panel-toggle").focus({ preventScroll: true });
+// ---------- Menu panels ----------
+let openPanel: Panel | null = null;
+/** Open one menu panel, closing any other, or close them all with null. */
+function showPanel(panel: Panel | null): void {
+  if (panel && !panelAllowed(screen, panel)) return;
+  const was = openPanel;
+  openPanel = panel;
+  for (const p of PANELS) {
+    $(`panel-${p}`).hidden = p !== panel;
+    $(`toggle-${p}`).setAttribute("aria-expanded", String(p === panel));
+  }
+  // While a panel is open the boss cards behind it take no focus or clicks; focus moves into the panel and back.
+  $("menu-card").inert = panel !== null;
+  if (panel && panel !== was) button(`close-${panel}`).focus({ preventScroll: true });
+  if (!panel && was && screen === "menu") button(`toggle-${was}`).focus({ preventScroll: true });
 }
-$("panel-toggle").onclick = () => showPanel($("panel").hidden);
-$("panel-close").onclick = () => showPanel(false);
+for (const p of PANELS) {
+  $(`toggle-${p}`).onclick = () => showPanel(openPanel === p ? null : p);
+  $(`close-${p}`).onclick = () => showPanel(null);
+}
 
 // ---------- Calibration ----------
 function showProfile(): void {
@@ -545,10 +552,11 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   const el = e.target as HTMLElement;
   // Enter chooses the selected boss on the menu and starts the fight from the title and end
   // screens. A focused button or link handles Enter itself, and nothing happens while typing
-  // or while the setup drawer is open. Escape goes back to the menu; on the menu, A/D and the
-  // left and right arrows move the selection.
+  // or while a menu panel is open. Escape closes the open panel, else goes back to the menu;
+  // on the menu, A/D and the left and right arrows move the selection.
   const typing = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
-  const free = type === "down" && $("panel").hidden && !typing && !e.repeat;
+  if (e.code === "Escape" && type === "down" && openPanel) return showPanel(null);
+  const free = type === "down" && openPanel === null && !typing && !e.repeat;
   if (e.code === "Enter" || e.code === "NumpadEnter") {
     if (free && el.tagName !== "BUTTON" && el.tagName !== "A") {
       e.preventDefault();
