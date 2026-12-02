@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-12-01T18:19:18Z",
-  "title": "Design System: The Drum Lich",
+  "title": "Design System: The Drum Star",
   "extensions": {
     "colorMeta": {
       "danger-purple": {
@@ -31,14 +31,14 @@
       "mute": { "role": "neutral", "displayName": "Mute" }
     },
     "typographyMeta": {
-      "display": { "displayName": "Display", "purpose": "The title, The Drum Lich." },
+      "display": { "displayName": "Display", "purpose": "The title, The Drum Star." },
       "banner": { "displayName": "Banner", "purpose": "VICTORY or DEFEATED, uppercase." },
       "grade": { "displayName": "Grade", "purpose": "The stamped letter grade on a win." },
       "countdown": { "displayName": "Countdown", "purpose": "3, 2, 1, FIGHT on the canvas, in arena units." },
       "hud-number": { "displayName": "HUD number", "purpose": "The damage counter beside the boss, in arena units." },
       "verdict": { "displayName": "Verdict", "purpose": "ON TIME, EARLY, LATE, MISS on the canvas, in arena units." },
       "stat": { "displayName": "Stat", "purpose": "End-scene tally numbers." },
-      "hud-label": { "displayName": "HUD label", "purpose": "THE DRUM LICH, DMG, YOU, COMBO and tally labels, uppercase." },
+      "hud-label": { "displayName": "HUD label", "purpose": "THE DRUM STAR, DMG, YOU, COMBO and tally labels, uppercase." },
       "label": { "displayName": "Label", "purpose": "Buttons." },
       "body": { "displayName": "Body", "purpose": "Lede, help text and fine print." },
       "numbers": { "displayName": "Numbers", "purpose": "Every changing number: clock, health, sliders, inputs, tables." }

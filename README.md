@@ -4,7 +4,7 @@ A TypeScript template for browser rhythm games. It judges each keypress against 
 
 | Play in your browser | Keyboard controls |
 | --- | --- |
-| [The Drum Lich](https://johnzhao08.github.io/skeleton-crew-rhythm/boss-fight/) | Parry with the arrows or WASD. Survive the final beat, then replay your inputs with a simulated frame hitch. |
+| [The Drum Star](https://johnzhao08.github.io/skeleton-crew-rhythm/boss-fight/) | Parry with the arrows or WASD. Survive the final beat, then replay your inputs with a simulated frame hitch. |
 | [Night Lanes](https://johnzhao08.github.io/skeleton-crew-rhythm/lane-game/) | Play taps and holds with S D F Space J K L. |
 | [Two-key starter](https://johnzhao08.github.io/skeleton-crew-rhythm/starter/) | Play with F and J. [Change a grade window](apps/starter/README.md) to see how the same press scores differently. |
 
