@@ -8,11 +8,15 @@ const MOVES: Partial<Record<Screen, Partial<Record<Action, Screen>>>> = {
   menu: { choose: "title", author: "author" },
   title: { back: "menu", start: "fight" },
   fight: { finish: "end" },
-  end: { start: "fight", back: "menu" },
+  // After a fight on a draft, the end card can go back to the author screen to keep editing it.
+  end: { start: "fight", back: "menu", author: "author" },
   // A take records on the author screen's song and comes back there with its draft.
   author: { back: "menu", record: "take", start: "fight" },
   take: { finish: "author" },
 };
+
+/** The end card offers the author screen only after a fight on the authored chart. */
+export const endOffersAuthor = (source: string | undefined): boolean => source === "authored chart";
 
 /** Setup (calibration, charts, takes) is reachable only from the menu. */
 export const setupAllowed = (screen: Screen): boolean => screen === "menu";
