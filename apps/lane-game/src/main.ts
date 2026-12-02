@@ -99,8 +99,9 @@ function show(screen: Screen): void {
   $("hud").hidden = $("progress").hidden = screen !== "play";
   $("result").hidden = screen !== "results";
   button("stop").hidden = screen !== "play";
-  // Results has its own Setup button, so the corner one only shows on the song screens.
-  button("panel-toggle").hidden = button("songs").hidden = screen !== "title" && screen !== "custom";
+  // Results has its own Setup button, so the corner one shows on the menu and the song screens.
+  button("songs").hidden = screen !== "title" && screen !== "custom";
+  button("panel-toggle").hidden = button("songs").hidden && screen !== "menu";
   button("record").disabled = screen !== "custom" || !track;
   if (screen === "play" || screen === "menu") setPanel(false);
 }
@@ -570,7 +571,7 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   }
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT") return;
-  if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && type === "down" && !$("menu").hidden) {
+  if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && type === "down" && !$("menu").hidden && $("panel").hidden) {
     const cards = [...$("song-row").querySelectorAll<HTMLButtonElement>(".song-pick")];
     const at = cards.indexOf(target as HTMLButtonElement);
     const next = at < 0 ? (e.code === "ArrowLeft" ? cards.length - 1 : 0) : Math.max(0, Math.min(cards.length - 1, at + (e.code === "ArrowLeft" ? -1 : 1)));
