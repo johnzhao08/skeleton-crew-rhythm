@@ -2,7 +2,7 @@ import { placeHit } from "@skeleton-crew/editor";
 import { createChart, CueTimeline, type Chart, type Marker } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
 import { FIGHT, type Direction } from "../src/game.ts";
-import { roamAt, type RoamArea } from "../src/visuals.ts";
+import { maestroSpot, roamAt, type RoamArea } from "../src/visuals.ts";
 
 const beat = (id: string, time: number): Marker => ({ id, kind: "beat", time, strength: 1, origin: "detected" });
 const onset = (id: string, time: number): Marker => ({ id, kind: "onset", time, strength: 1, band: "mid", origin: "detected" });
@@ -72,5 +72,27 @@ describe("roamAt", () => {
     const a = roamAt(fight, 25, AREA);
     roamAt(fight, 50, AREA);
     expect(roamAt(fight, 25, AREA)).toEqual(a);
+  });
+});
+
+describe("maestroSpot", () => {
+  // The fight ends at 30 s, deep in the quiet stretch from 15.3 s to the warning at 39 s; song time freezes there for the outro.
+  const fight = tl(["o12", "o13", "o15", "o40"]);
+  const home = { x: 720, y: 230 };
+  const opts = { area: AREA, br: 90, reducedMotion: false };
+
+  it("is the roamed spot, away from the station, when song time freezes in a quiet stretch", () => {
+    const spot = maestroSpot(home, fight, 30, opts);
+    expect(Math.hypot(spot.x - home.x, spot.y - home.y)).toBeGreaterThan(100);
+  });
+
+  it("stays put while song time stays frozen, so the death bursts where the boss floated to", () => {
+    expect(maestroSpot(home, fight, 30, opts)).toEqual(maestroSpot(home, fight, 30, opts));
+  });
+
+  it("is the station while an attack is on", () => {
+    const spot = maestroSpot(home, fight, 12, opts);
+    expect(spot.x).toBeCloseTo(home.x, 6);
+    expect(spot.y).toBeCloseTo(home.y, 6);
   });
 });
