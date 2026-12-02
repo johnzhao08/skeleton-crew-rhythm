@@ -7,27 +7,45 @@ const alpha = (hex: string, a: number) => `${hex}${Math.round(Math.max(0, Math.m
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const TAU = Math.PI * 2;
 
-/** The ghost's outline at the origin: a dome head flowing into a hem of five points that ripple. */
+/**
+ * The ghost's outline at the origin: a dome flowing down slightly bulging sides into a hem of
+ * five rounded scallops that ripple. The hem is a smooth curve through the midpoints between
+ * alternating scallop bottoms and crests, so it has no corners.
+ */
 function ghost(g: CanvasRenderingContext2D, R: number, t: number, ripple: number): void {
   const top = -0.2 * R;
-  const hem = 0.7 * R;
+  const hem = 0.62 * R;
+  const lobes = 5;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= lobes * 2; i++) {
+    const x = R * 1.04 - (R * 2.08 * i) / (lobes * 2);
+    pts.push([x, i % 2 ? hem + R * 0.42 * (1 + ripple * Math.sin(t * 7 + i * 1.3)) : hem]);
+  }
+  const mid = (i: number): [number, number] => [(pts[i]![0] + pts[i + 1]![0]) / 2, (pts[i]![1] + pts[i + 1]![1]) / 2];
   g.beginPath();
+  g.moveTo(-R, top);
   g.arc(0, top, R, Math.PI, TAU);
-  g.lineTo(R, hem);
-  for (let j = 1; j <= 10; j++) g.lineTo(R - (R * j) / 5, j % 2 ? hem + R * 0.32 * (1 + ripple * Math.sin(t * 7 + j * 1.3)) : hem);
+  // Each side ends heading along the hem's first curve, so the join is smooth.
+  g.bezierCurveTo(R * 1.02, top + 0.5 * R, pts[0]![0], pts[0]![1], ...mid(0));
+  for (let i = 1; i < pts.length - 1; i++) g.quadraticCurveTo(pts[i]![0], pts[i]![1], ...mid(i));
+  const last = pts[pts.length - 1]!;
+  g.bezierCurveTo(last[0], last[1], -R * 1.02, top + 0.5 * R, -R, top);
   g.closePath();
   g.fill();
 }
 
-/** A wisp: a circle with a short tail trailing behind the way it moves (`angle`). */
+/** A wisp: a teardrop with a curling tail trailing behind the way it moves (`angle`). */
 function wisp(g: CanvasRenderingContext2D, x: number, y: number, r: number, angle: number): void {
-  const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+  g.save();
+  g.translate(x, y);
+  g.rotate(angle);
   g.beginPath();
-  g.arc(x, y, r, 0, TAU);
-  g.moveTo(x - dy * r, y + dx * r);
-  g.lineTo(x - dx * r * 2.6, y - dy * r * 2.6);
-  g.lineTo(x + dy * r, y - dx * r);
+  g.moveTo(-r * 2.8, r * 0.35);
+  g.quadraticCurveTo(-r * 1.1, r * 1.1, 0, r);
+  g.arc(0, 0, r, Math.PI / 2, -Math.PI / 2, true);
+  g.quadraticCurveTo(-r * 1.3, -r * 0.8, -r * 2.8, r * 0.35);
   g.fill();
+  g.restore();
 }
 
 /** Two rings blowing outward from (cx, cy) as the body goes, `burst` 0 to 1. */
@@ -69,7 +87,7 @@ export function drawMaestro(g: CanvasRenderingContext2D, G: { bx: number; by: nu
   g.fillStyle = T.ink;
   for (const side of [-1, 1]) {
     g.beginPath();
-    g.ellipse(side * 0.36 * R, top + 0.05 * R, 0.2 * R, 0.34 * R * (1 + 0.2 * windup), 0, 0, TAU);
+    g.ellipse(side * 0.36 * R, top + 0.05 * R, 0.21 * R, 0.26 * R * (1 + 0.2 * windup), 0, 0, TAU);
     g.fill();
   }
   g.beginPath();
@@ -78,7 +96,7 @@ export function drawMaestro(g: CanvasRenderingContext2D, G: { bx: number; by: nu
   g.fillStyle = T.bone;
   for (const side of [-1, 1]) {
     g.beginPath();
-    g.arc(side * 0.36 * R + G.lookX * 0.08 * R, top + 0.05 * R + G.lookY * 0.16 * R, 0.1 * R, 0, TAU);
+    g.arc(side * 0.36 * R + G.lookX * 0.08 * R, top + 0.05 * R + G.lookY * 0.1 * R, 0.1 * R, 0, TAU);
     g.fill();
   }
 
@@ -95,7 +113,13 @@ export function drawMaestro(g: CanvasRenderingContext2D, G: { bx: number; by: nu
   g.rotate(angle);
   g.fillStyle = T.bone;
   const thin = Math.max(2, R * 0.07);
-  g.fillRect(-thin / 2, -R * 1.15, thin, R * 1.15);
+  // A rounded shaft with a ball tip, rising from the round hand.
+  g.beginPath();
+  g.roundRect(-thin / 2, -R * 1.15, thin, R * 1.15, thin / 2);
+  g.fill();
+  g.beginPath();
+  g.arc(0, -R * 1.15, thin * 0.95, 0, TAU);
+  g.fill();
   g.restore();
 }
 
@@ -108,7 +132,7 @@ export function drawWispGhost(g: CanvasRenderingContext2D, x: number, y: number,
   g.fillStyle = alpha(T.ink, fade);
   for (const side of [-1, 1]) {
     g.beginPath();
-    g.ellipse(side * 0.3 * r, -0.17 * r, 0.13 * r, 0.24 * r, 0, 0, TAU);
+    g.ellipse(side * 0.3 * r, -0.17 * r, 0.14 * r, 0.19 * r, 0, 0, TAU);
     g.fill();
   }
   g.restore();

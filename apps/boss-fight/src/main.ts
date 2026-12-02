@@ -616,6 +616,7 @@ function frame(): void {
     goLabel: author.recording ? "START" : "FIGHT",
     span: play.active || outro ? span : null,
     outro: outro ? { kind: outro.kind, progress: outroProgress(outro.startMs, performance.now()) } : null,
+    idleClock: performance.now() / 1000,
     boss,
   });
   requestAnimationFrame(frame);
