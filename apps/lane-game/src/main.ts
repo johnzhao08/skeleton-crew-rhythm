@@ -99,15 +99,22 @@ function show(screen: Screen): void {
   $("hud").hidden = $("progress").hidden = screen !== "play";
   $("result").hidden = screen !== "results";
   button("stop").hidden = screen !== "play";
-  // Results has its own Setup button, so the corner one only shows on the song screens.
-  button("panel-toggle").hidden = button("songs").hidden = screen !== "title" && screen !== "custom";
+  // Results has its own Setup button, so the corner one shows on the menu and the song screens.
+  button("songs").hidden = screen !== "title" && screen !== "custom";
+  button("panel-toggle").hidden = button("songs").hidden && screen !== "menu";
   button("record").disabled = screen !== "custom" || !track;
   if (screen === "play" || screen === "menu") setPanel(false);
 }
 
 function setPanel(open: boolean): void {
-  $("panel").hidden = !open;
+  const panel = $("panel");
+  const was = !panel.hidden;
+  // Focus left inside a closing panel goes back to whichever Setup button is showing.
+  const hadFocus = panel.contains(document.activeElement);
+  panel.hidden = !open;
   button("panel-toggle").setAttribute("aria-expanded", String(open));
+  if (open && !was) button("panel-close").focus({ preventScroll: true });
+  if (!open && hadFocus) [button("res-setup"), button("panel-toggle")].find((b) => !b.closest("[hidden]"))?.focus({ preventScroll: true });
 }
 
 const clockText = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -514,6 +521,25 @@ $("vis-off").oninput = (e) => (calibrator.setOffsets({ visualOffsetMs: Number((e
 $("setup").onchange = (e) => (calibrator.useSetup((e.target as HTMLInputElement).value), showProfile());
 $("cal-save").onclick = () => (calibrator.save(), showProfile());
 $("panel-toggle").onclick = () => setPanel($("panel").hidden);
+$("panel-close").onclick = () => setPanel(false);
+
+// A press outside the open panel closes it, like Escape. The Setup buttons toggle it themselves.
+// The click that follows that press is swallowed, so it does not also press whatever sat underneath.
+let swallowClick = false;
+document.addEventListener("pointerdown", (e) => {
+  swallowClick = false;
+  const target = e.target as Element;
+  if ($("panel").hidden || target.closest("#panel, #panel-toggle, #res-setup")) return;
+  setPanel(false);
+  swallowClick = true;
+}, true);
+document.addEventListener("click", (e) => {
+  // detail is 0 for clicks made with the keyboard, which no pointer press closed anything for.
+  if (!swallowClick || e.detail === 0) return;
+  swallowClick = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 function showTapResult(): void {
   button("tap-stop").disabled = true;
@@ -545,7 +571,7 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   }
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT") return;
-  if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && type === "down" && !$("menu").hidden) {
+  if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && type === "down" && !$("menu").hidden && $("panel").hidden) {
     const cards = [...$("song-row").querySelectorAll<HTMLButtonElement>(".song-pick")];
     const at = cards.indexOf(target as HTMLButtonElement);
     const next = at < 0 ? (e.code === "ArrowLeft" ? cards.length - 1 : 0) : Math.max(0, Math.min(cards.length - 1, at + (e.code === "ArrowLeft" ? -1 : 1)));

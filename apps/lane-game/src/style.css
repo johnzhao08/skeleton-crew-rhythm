@@ -275,6 +275,7 @@ button.song-pick:hover, button.song-pick:focus-visible { border-color: var(--pin
 }
 .panel h2 { font: 800 19px/1 var(--display); letter-spacing: 0.14em; text-transform: uppercase; margin: 32px 0 10px; }
 .panel h2:first-child { margin-top: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .panel .fine kbd { margin: 0 1px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 .slider { display: grid; grid-template-columns: 104px 1fr 58px; align-items: center; gap: 10px; font-size: 13px; color: var(--mute); margin-top: 10px; }
