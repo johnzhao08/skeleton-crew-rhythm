@@ -5,12 +5,15 @@ import type { Theme } from "./themes.ts";
 export function jacketSvg(theme: Theme, uid: string): string {
   const { ground, sky, lane, divider, pink, cyan, gold, bone } = theme.colors;
   const id = (name: string) => `jk-${name}-${uid}`;
+  // The sky's lit band sits between sky and divider (for Night #1c1947, within a step of the original #1c1748).
+  const mix = (a: string, b: string, t: number) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+  const band = mix(sky, divider, 0.4);
   const stars = [[12, 10, 1, 0.6], [24, 22, 0.8, 0.4], [80, 14, 1, 0.55], [88, 30, 0.8, 0.35], [8, 34, 0.8, 0.3], [70, 6, 0.8, 0.45]]
     .map(([x, y, s, o]) => `<rect x="${x}" y="${y}" width="${s}" height="${s}" opacity="${o}"/>`).join("");
   const dividers = [[42.86, 17.14], [45.71, 30.29], [48.57, 43.43], [51.43, 56.57], [54.29, 69.71], [57.14, 82.86]]
     .map(([a, b]) => `<line x1="${a}" y1="42" x2="${b}" y2="100"/>`).join("");
   return `<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false"><defs>`
-    + `<linearGradient id="${id("sky")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ground}"/><stop offset="0.42" stop-color="${sky}"/><stop offset="0.75" stop-color="${ground}"/></linearGradient>`
+    + `<linearGradient id="${id("sky")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ground}"/><stop offset="0.42" stop-color="${band}"/><stop offset="0.75" stop-color="${ground}"/></linearGradient>`
     + `<linearGradient id="${id("glow")}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${pink}" stop-opacity="0"/><stop offset="1" stop-color="${pink}" stop-opacity="0.45"/></linearGradient>`
     + `<linearGradient id="${id("beam")}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${cyan}" stop-opacity="0.55"/><stop offset="1" stop-color="${cyan}" stop-opacity="0.12"/></linearGradient>`
     + `</defs><rect width="100" height="100" fill="url(#${id("sky")})"/>`

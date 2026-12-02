@@ -34,6 +34,8 @@ let track: Track | null = null;
 const tracks = new Map<string, Promise<Track>>();
 /** Bumped on every pick, so a song that finishes loading late cannot replace a newer pick. */
 let selection = 0;
+/** True while a take is being prepared (beat analysis), so the song cannot change under it. */
+let opening = false;
 let song: Song | null = null;
 let timeline: CueTimeline | null = null;
 let score: Score | null = null;
@@ -128,6 +130,7 @@ function showSong(t: BundledTrack): void {
 }
 
 function pick(t: BundledTrack): void {
+  if (opening || author.recording || play.active) return;
   const token = ++selection;
   current = t;
   track = null;
@@ -136,6 +139,9 @@ function pick(t: BundledTrack): void {
   setTheme(THEMES[t.theme]);
   showSong(t);
   show("title");
+  // The authoring draft belongs to one song's audio; its controls wait until that song is chosen again.
+  button("undo").disabled = button("clear").disabled = button("export").disabled = true;
+  $("author-status").textContent = "";
   say(`Loading ${t.title}…`);
   loadTrack(t)
     .then((loaded) => {
@@ -149,6 +155,7 @@ function pick(t: BundledTrack): void {
 }
 
 function showMenu(): void {
+  if (opening || author.recording || play.active) return;
   setTheme(THEMES[current.theme]);
   show("menu");
   say("");
@@ -174,7 +181,10 @@ function buildMenu(): void {
     row.append(card);
   }
   // Leaving the row without choosing puts back the selected song's theme.
-  row.onpointerleave = () => row.contains(document.activeElement) || setTheme(THEMES[current.theme]);
+  row.onpointerleave = () => {
+    const focused = [...row.children].indexOf(document.activeElement as Element);
+    setTheme(THEMES[BUNDLED[focused]?.theme ?? current.theme]);
+  };
   row.addEventListener("focusout", (e) => row.contains(e.relatedTarget as Node | null) || setTheme(THEMES[current.theme]));
 }
 
@@ -311,22 +321,30 @@ $("res-setup").onclick = () => setPanel(true);
 $("res-songs").onclick = $("songs").onclick = showMenu;
 
 // ---------- Authoring ----------
+/** The authoring draft, when it was made on the selected song's audio. */
+const draft = () => (track && author.track === track ? author.chart : null);
+
 function showDraft(prefix: string): void {
-  const n = author.chart?.cues.length ?? 0;
+  const n = draft()?.cues.length ?? 0;
   $("author-status").textContent = `${prefix} Draft: ${n} notes.`;
   button("undo").disabled = !author.canUndo;
   button("clear").disabled = button("export").disabled = n === 0;
-  if (!n || !useChart(author.chart!, "your chart")) useChart(current.chart, "bundled chart");
+  if (!n || !useChart(draft()!, "your chart")) useChart(current.chart, "bundled chart");
 }
 
 async function startTake(): Promise<void> {
-  if (!track || play.active || author.recording) return;
-  calibrator.cancelTapTest();
-  if (ctx.state !== "running") await ctx.resume();
-  $("author-status").textContent = "Finding beats…";
-  await author.open(track);
-  runtime.calibration = calibrator.calibration;
-  await author.startTake(runtime, { clicks: "beats" });
+  if (!track || play.active || author.recording || opening) return;
+  opening = true;
+  try {
+    calibrator.cancelTapTest();
+    if (ctx.state !== "running") await ctx.resume();
+    $("author-status").textContent = "Finding beats…";
+    await author.open(track);
+    runtime.calibration = calibrator.calibration;
+    await author.startTake(runtime, { clicks: "beats" });
+  } finally {
+    opening = false;
+  }
   timeline = new CueTimeline(GAME.load(author.chart!).compiled.cues);
   resetRun();
   score = null;
@@ -344,10 +362,10 @@ function finishTake(): void {
 }
 
 $("record").onclick = () => void startTake().catch((err) => ($("author-status").textContent = `Could not record: ${(err as Error).message}`));
-$("undo").onclick = () => author.undo() && showDraft("Take undone.");
-$("clear").onclick = () => (author.clear(), showDraft("Cleared."));
+$("undo").onclick = () => draft() && author.undo() && showDraft("Take undone.");
+$("clear").onclick = () => draft() && (author.clear(), showDraft("Cleared."));
 $("export").onclick = () => {
-  const out = author.export();
+  const out = draft() && author.export();
   if (!out) return;
   if (!out.ok) return void ($("author-status").textContent = `Cannot export: ${out.errors.slice(0, 3).join("; ")}`);
   const a = document.createElement("a");
