@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MENU_CARDS, authorControls, cardClick, menuStep, nextScreen, setupAllowed, type Action, type Screen } from "../src/screens.ts";
+import { MENU_CARDS, authorControls, cardClick, endOffersAuthor, menuStep, nextScreen, setupAllowed, type Action, type Screen } from "../src/screens.ts";
 
 const SCREENS: Screen[] = ["menu", "title", "fight", "take", "end", "author"];
 const ACTIONS: Action[] = ["choose", "back", "start", "finish", "record", "author"];
@@ -18,6 +18,7 @@ describe("nextScreen", () => {
     ["fight", "finish", "end"],
     ["end", "start", "fight"],
     ["end", "back", "menu"],
+    ["end", "author", "author"],
     ["menu", "author", "author"],
     ["author", "back", "menu"],
     ["author", "record", "take"],
@@ -121,5 +122,13 @@ describe("authorControls", () => {
 
   it("cannot record before the chosen song has loaded", () => {
     expect(authorControls({ ...idle, hasTrack: false }).record).toBe(false);
+  });
+});
+
+describe("endOffersAuthor", () => {
+  it("offers the author screen after a fight on an authored chart only", () => {
+    expect(endOffersAuthor("authored chart")).toBe(true);
+    expect(endOffersAuthor("bundled encounter")).toBe(false);
+    expect(endOffersAuthor(undefined)).toBe(false);
   });
 });
