@@ -73,3 +73,10 @@ export const BOSSES: readonly BossDef[] = [
 ];
 
 export const bossById = (id: string): BossDef | undefined => BOSSES.find((b) => b.id === id);
+
+/** The songs offered on the author screen: each boss's bundled song, then an upload. */
+export type AuthorSong = { id: BossId; song: SongInfo } | { id: "custom" };
+export const AUTHOR_SONGS: readonly AuthorSong[] = [...BOSSES.map((b) => ({ id: b.id, song: b.song })), { id: "custom" }];
+
+/** The song the author screen starts on: the boss's own. */
+export const defaultAuthorSong = (boss: BossId): AuthorSong["id"] => boss;
