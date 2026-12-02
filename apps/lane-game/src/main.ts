@@ -11,6 +11,7 @@ import { drawStage, type Beam, type Grade, type Hit } from "./render.ts";
 import { jacketSvg } from "./jacket.ts";
 import { checkAudioFile, checkDuration, loadThemeChoice, saveThemeChoice, songTitle } from "./custom.ts";
 import { CUSTOM_THEMES, THEMES, applyTheme, cssVars, type Theme, type ThemeId } from "./themes.ts";
+import { PANELS, cornerToggles, panelAllowed, type Panel, type Screen } from "./panels.ts";
 import { BUNDLED, type BundledTrack } from "./tracks.ts";
 import { accuracyText, rollingScore, scoreDigits, songProgress } from "./visuals.ts";
 
@@ -91,30 +92,36 @@ function resetRun(): void {
 resetRun();
 
 // ---------- Screens ----------
-type Screen = "menu" | "title" | "custom" | "play" | "results";
-function show(screen: Screen): void {
+let screen: Screen = "menu";
+function show(next: Screen): void {
+  screen = next;
   $("menu").hidden = screen !== "menu";
   $("title").hidden = screen !== "title";
   $("custom").hidden = screen !== "custom";
   $("hud").hidden = $("progress").hidden = screen !== "play";
   $("result").hidden = screen !== "results";
   button("stop").hidden = screen !== "play";
-  // Results has its own Setup button, so the corner one shows on the menu and the song screens.
+  // Results has its own Calibration and Setup buttons, so the corner ones show on the menu and the song screens.
   button("songs").hidden = screen !== "title" && screen !== "custom";
-  button("panel-toggle").hidden = button("songs").hidden && screen !== "menu";
+  for (const p of PANELS) button(`toggle-${p}`).hidden = !cornerToggles(screen);
   button("record").disabled = screen !== "custom" || !track;
-  if (screen === "play" || screen === "menu") setPanel(false);
+  if (screen === "play" || screen === "menu") setPanel(null);
 }
 
-function setPanel(open: boolean): void {
-  const panel = $("panel");
-  const was = !panel.hidden;
-  // Focus left inside a closing panel goes back to whichever Setup button is showing.
-  const hadFocus = panel.contains(document.activeElement);
-  panel.hidden = !open;
-  button("panel-toggle").setAttribute("aria-expanded", String(open));
-  if (open && !was) button("panel-close").focus({ preventScroll: true });
-  if (!open && hadFocus) [button("res-setup"), button("panel-toggle")].find((b) => !b.closest("[hidden]"))?.focus({ preventScroll: true });
+let openPanel: Panel | null = null;
+/** Open one panel, closing any other, or close them all with null. */
+function setPanel(panel: Panel | null): void {
+  if (panel && !panelAllowed(screen, panel)) return;
+  const was = openPanel;
+  // Focus left inside a closing panel goes back to that panel's button, wherever it is showing.
+  const hadFocus = was !== null && $(`panel-${was}`).contains(document.activeElement);
+  openPanel = panel;
+  for (const p of PANELS) {
+    $(`panel-${p}`).hidden = p !== panel;
+    button(`toggle-${p}`).setAttribute("aria-expanded", String(p === panel));
+  }
+  if (panel && panel !== was) button(`close-${panel}`).focus({ preventScroll: true });
+  if (!panel && was && hadFocus) [button(`res-${was}`), button(`toggle-${was}`)].find((b) => !b.closest("[hidden]"))?.focus({ preventScroll: true });
 }
 
 const clockText = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -365,7 +372,7 @@ runtime.on("interrupted", (e) => e.paused && say("Paused: the tab was hidden or 
 $("play").onclick = $("custom-play").onclick = () => void start();
 $("again").onclick = () => void start();
 $("stop").onclick = () => (author.recording ? finishTake() : end("stopped"));
-$("res-setup").onclick = () => setPanel(true);
+for (const p of PANELS) $(`res-${p}`).onclick = () => setPanel(p);
 $("res-songs").onclick = $("songs").onclick = showMenu;
 
 // ---------- Authoring ----------
@@ -520,17 +527,19 @@ $("in-off").oninput = (e) => (calibrator.setOffsets({ inputOffsetMs: Number((e.t
 $("vis-off").oninput = (e) => (calibrator.setOffsets({ visualOffsetMs: Number((e.target as HTMLInputElement).value) }), showProfile());
 $("setup").onchange = (e) => (calibrator.useSetup((e.target as HTMLInputElement).value), showProfile());
 $("cal-save").onclick = () => (calibrator.save(), showProfile());
-$("panel-toggle").onclick = () => setPanel($("panel").hidden);
-$("panel-close").onclick = () => setPanel(false);
+for (const p of PANELS) {
+  button(`toggle-${p}`).onclick = () => setPanel(openPanel === p ? null : p);
+  button(`close-${p}`).onclick = () => setPanel(null);
+}
 
-// A press outside the open panel closes it, like Escape. The Setup buttons toggle it themselves.
+// A press outside the open panel closes it, like Escape. The panel buttons open and toggle panels themselves.
 // The click that follows that press is swallowed, so it does not also press whatever sat underneath.
 let swallowClick = false;
 document.addEventListener("pointerdown", (e) => {
   swallowClick = false;
   const target = e.target as Element;
-  if ($("panel").hidden || target.closest("#panel, #panel-toggle, #res-setup")) return;
-  setPanel(false);
+  if (openPanel === null || target.closest(".panel, #toggle-calibration, #toggle-setup, #res-calibration, #res-setup")) return;
+  setPanel(null);
   swallowClick = true;
 }, true);
 document.addEventListener("click", (e) => {
@@ -566,21 +575,21 @@ $("tap-stop").onclick = () => (calibrator.finishTapTest() ?? calibrator.cancelTa
 function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   if (e.code === "Escape" && type === "down") {
     if (play.active || author.recording) return author.recording ? finishTake() : end("stopped");
-    if (!$("panel").hidden) return setPanel(false);
+    if (openPanel) return setPanel(null);
     if (!$("title").hidden || !$("custom").hidden) return showMenu();
   }
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT") return;
-  if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && type === "down" && !$("menu").hidden && $("panel").hidden) {
+  if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && type === "down" && !$("menu").hidden && openPanel === null) {
     const cards = [...$("song-row").querySelectorAll<HTMLButtonElement>(".song-pick")];
     const at = cards.indexOf(target as HTMLButtonElement);
     const next = at < 0 ? (e.code === "ArrowLeft" ? cards.length - 1 : 0) : Math.max(0, Math.min(cards.length - 1, at + (e.code === "ArrowLeft" ? -1 : 1)));
     return e.preventDefault(), void cards[next]?.focus();
   }
   if ((e.code === "Enter" || e.code === "NumpadEnter") && type === "down" && !e.repeat) {
-    // A focused button or link handles Enter itself; anywhere else, with Setup closed, Enter plays
+    // A focused button or link handles Enter itself; anywhere else, with no panel open, Enter plays
     // from a song screen or retries from the results.
-    if (target.closest("button, a") || !$("panel").hidden) return;
+    if (target.closest("button, a") || openPanel) return;
     if (!$("title").hidden || !$("custom").hidden || !$("result").hidden) return e.preventDefault(), void start();
   }
   // Lane keys are only taken over while they mean something: a run, a take or the tap test.
