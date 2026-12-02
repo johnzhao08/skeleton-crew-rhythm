@@ -1,7 +1,7 @@
 import type { BeatGrid, CueTimeline, Verdict } from "@skeleton-crew/engine";
 import type { Score } from "@skeleton-crew/game";
 import type { Direction } from "./game.ts";
-import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, edgeWave, FIGHT_HOLD, healthGhost, launchAt, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
+import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, launchAt, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -73,6 +73,8 @@ interface Geometry {
   br: number;
   /** The boss's resting height at the top, where it waits before the fight; the countdown sits under it. */
   topY: number;
+  /** Device pixels per CSS pixel, to line canvas drawing up with the HTML buttons. */
+  dpr: number;
 }
 
 /** Where the boss rests on each side: at the far end of that side's lane, clear of the screen edge. */
@@ -466,12 +468,12 @@ function drawWave(g: CanvasRenderingContext2D, G: Geometry, side: Direction, age
 
 /** Draw the arena. Every shape is a function of song time, the cues, and the verdicts so far. */
 export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
-  const { g, w, h } = fit(canvas);
+  const { g, w, h, dpr } = fit(canvas);
   const s = Math.min(w, h) / 820;
   const base = { w, h, px: w / 2, py: h * 0.6, br: Math.min(w, h) * 0.1 };
   const moves = movesFor(v.timeline);
   const body = bossBody(base, moves, v.t, v.reducedMotion);
-  const G: Geometry = { ...base, s, half: 19 * s, lane: 62 * s, bx: body.x, by: body.y, topY: station(base, "up")[1] };
+  const G: Geometry = { ...base, s, half: 19 * s, lane: 62 * s, bx: body.x, by: body.y, topY: station(base, "up")[1], dpr };
   const pulse = beatPulse(v.grid, v.t) * (v.reducedMotion ? 0.4 : 1);
   const outro = v.outro ?? null;
   const attacks = v.timeline && !outro ? attacksAt(v.timeline, v.t) : [];
@@ -651,7 +653,8 @@ function drawDamage(g: CanvasRenderingContext2D, G: Geometry, v: ArenaView, fade
   g.font = `800 ${size}px ${DISPLAY}`;
   const wide = g.measureText("0").width * digits;
   const x = G.w - 28 * s - wide;
-  const cy = 34 * s + size * 0.36 * 1.45 + 14 * s;
+  const top = damageTop(s, G.dpr);
+  const cy = top + size * 0.36 * 1.45 + 14 * s;
   g.globalAlpha = c.alpha * fade;
   g.fillStyle = MUTE;
   g.font = `700 ${small(11, s)}px ${DISPLAY}`;
