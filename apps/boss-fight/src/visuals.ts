@@ -357,10 +357,10 @@ export function edgeWave(age: number, n: number, origin: number): number[] {
 
 /**
  * The edge waves alive at song time t: one for each attack the boss throws, starting as that
- * attack leaves it (see launchAt), on its side. Two attacks from one side send two waves.
+ * attack leaves it (see launchAt, and `split` as there), on its side. Two attacks from one side send two waves.
  * An attack from a side the boss is not on comes in from the screen edge and sends none.
  */
-export function wavesAt(timeline: CueTimeline, moves: readonly BossMove[], t: number): { side: Direction; age: number }[] {
+export function wavesAt(timeline: CueTimeline, moves: readonly BossMove[], t: number, split = false): { side: Direction; age: number }[] {
   const out: { side: Direction; age: number }[] = [];
   for (const slam of timeline.cues) {
     if (slam.kind !== "slam") continue;
@@ -369,7 +369,7 @@ export function wavesAt(timeline: CueTimeline, moves: readonly BossMove[], t: nu
     if (!side || slam.start + WAVE_LIFE < t || slam.start > t + 10) continue;
     if (throwerAt(moves, slam.start).side !== side) continue;
     const warn = timeline.cues.find((c) => c.kind === "warning" && Math.abs(c.end - slam.start) < 1e-9);
-    const age = t - launchAt(moves, { direction: side, at: slam.start, from: warn ? warn.start : slam.start });
+    const age = t - launchAt(moves, { direction: side, at: slam.start, from: warn ? warn.start : slam.start }, split);
     if (age >= 0 && age < WAVE_LIFE) out.push({ side, age });
   }
   return out;
@@ -378,8 +378,11 @@ export function wavesAt(timeline: CueTimeline, moves: readonly BossMove[], t: nu
 /**
  * When an attack leaves the boss: its warning start, or the moment the boss lands on the
  * attack's side if it gets there later. Always before the slam, since every hop lands before it.
+ * With `split`, an attack the boss would reach too late leaves from its split piece instead (see splitFor).
  */
-export function launchAt(moves: readonly BossMove[], attack: Pick<Attack, "direction" | "at" | "from">): number {
+export function launchAt(moves: readonly BossMove[], attack: Pick<Attack, "direction" | "at" | "from">, split = false): number {
+  const piece = split ? splitFor(moves, attack) : null;
+  if (piece) return piece.landAt;
   const thrower = throwerAt(moves, attack.at);
   if (!attack.direction || thrower.side !== attack.direction || thrower.landedAt === null) return attack.from;
   return Math.max(attack.from, thrower.landedAt);
@@ -397,4 +400,79 @@ export function throwerAt(moves: readonly BossMove[], at: number): { side: Direc
     last = m;
   }
   return last ? { side: last.to, landedAt: last.at + last.dur } : { side: "up", landedAt: null };
+}
+
+// ---------- Boss splits ----------
+// In dense sections the boss cannot hop to a side in time to give a fair warning. Then a piece
+// breaks off it as the warning starts, springs to that side and throws the attack, and the boss
+// takes the piece back when it lands there itself. Like the hops, splits come from the cues alone.
+
+/** The least share of its windup an attack's fill gets to travel to the player. Below this the boss splits. */
+export const FAIR_SHARE = 0.6;
+/** The share of the windup a piece takes to fly to its side; at most SPLIT_HOP seconds. */
+const SPLIT_SHARE = 0.25;
+/** The longest a piece takes to fly to its side, seconds. */
+export const SPLIT_HOP = 0.25;
+/** How long a piece takes to melt back into the boss, seconds. */
+export const MERGE = 0.15;
+
+export interface Split {
+  side: Direction;
+  /** Song time the piece leaves the boss: the attack's warning start. */
+  leaveAt: number;
+  /** Song time it lands on its side and the attack leaves it. */
+  landAt: number;
+  /** Song time the boss lands on that side and takes the piece back, before the slam. */
+  mergeAt: number;
+  /** Song time of the slam it throws. */
+  slamAt: number;
+}
+
+/**
+ * The piece that throws an attack, or null when the boss throws it. The boss splits when it will
+ * stand on the attack's side for the slam but lands there too late to leave FAIR_SHARE of the windup.
+ * An attack from a side the boss never reaches (two at once) comes from the screen edge, unsplit.
+ */
+export function splitFor(moves: readonly BossMove[], attack: Pick<Attack, "direction" | "at" | "from">): Split | null {
+  const windup = attack.at - attack.from;
+  if (!attack.direction || !(windup > 0)) return null;
+  const thrower = throwerAt(moves, attack.at);
+  if (thrower.side !== attack.direction || thrower.landedAt === null) return null;
+  if (attack.at - Math.max(attack.from, thrower.landedAt) >= FAIR_SHARE * windup) return null;
+  const landAt = attack.from + Math.min(SPLIT_HOP, SPLIT_SHARE * windup);
+  return { side: attack.direction, leaveAt: attack.from, landAt, mergeAt: thrower.landedAt, slamAt: attack.at };
+}
+
+/** Every split in a fight, in slam order. */
+export function bossSplits(timeline: CueTimeline, moves: readonly BossMove[]): Split[] {
+  const out: Split[] = [];
+  for (const slam of timeline.cues) {
+    if (slam.kind !== "slam") continue;
+    const warn = timeline.cues.find((c) => c.kind === "warning" && Math.abs(c.end - slam.start) < 1e-9);
+    const split = splitFor(moves, { direction: slamDirection(slam), at: slam.start, from: warn ? warn.start : slam.start });
+    if (split) out.push(split);
+  }
+  return out;
+}
+
+export interface Piece {
+  side: Direction;
+  /** Flying out to its side, waiting there, or melting back into the boss. */
+  state: "fly" | "rest" | "merge";
+  /** 0 to 1 through the flight or the merge; 0 at rest. */
+  k: number;
+  /** Song time it left the boss, so the renderer can find where the boss was. */
+  leaveAt: number;
+}
+
+/** The pieces on screen at song time t, in slam order. */
+export function piecesAt(splits: readonly Split[], t: number): Piece[] {
+  const out: Piece[] = [];
+  for (const s of splits) {
+    if (t < s.leaveAt || t >= s.mergeAt + MERGE) continue;
+    if (t < s.landAt) out.push({ side: s.side, state: "fly", k: (t - s.leaveAt) / (s.landAt - s.leaveAt), leaveAt: s.leaveAt });
+    else if (t < s.mergeAt) out.push({ side: s.side, state: "rest", k: 0, leaveAt: s.leaveAt });
+    else out.push({ side: s.side, state: "merge", k: (t - s.mergeAt) / MERGE, leaveAt: s.leaveAt });
+  }
+  return out;
 }
