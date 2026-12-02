@@ -3,6 +3,7 @@
 import type { BeatGrid, CueTimeline } from "@skeleton-crew/engine";
 import { CENTRE, HALO_PEAK, LANE_COUNT, PALETTE, layers, moon, quad, rgba, type Geometry, type Layers, type Sprite } from "./layers.ts";
 import { drawBursts, drawCombo, drawCountdown, drawErrorBar, drawJudgement, drawReceptors, GRADE_COLOR, LANES, clamp01, type StageState } from "./stage-hud.ts";
+import { paletteVersion } from "./themes.ts";
 import { beamAlpha, notesAt } from "./visuals.ts";
 
 export type { Grade } from "./visuals.ts";
@@ -130,10 +131,12 @@ function noteHead(c: CanvasRenderingContext2D, g: Geometry, i: number, yy: numbe
 const PASSES = [true, false] as const;
 const GLOW_STEPS = 256;
 let glowStrip: HTMLCanvasElement | null = null;
+let glowVersion = -1;
 
-/** The held-hold glow: cyan 0.08 at the top (tail) to 0.45 at the bottom (head), drawn once. */
+/** The held-hold glow: cyan 0.08 at the top (tail) to 0.45 at the bottom (head), drawn once per theme. */
 function holdGlow(): HTMLCanvasElement {
-  if (glowStrip) return glowStrip;
+  if (glowStrip && glowVersion === paletteVersion()) return glowStrip;
+  glowVersion = paletteVersion();
   glowStrip = document.createElement("canvas");
   glowStrip.width = 1;
   glowStrip.height = GLOW_STEPS;
@@ -193,7 +196,7 @@ function drawNotes(c: CanvasRenderingContext2D, g: Geometry, s: StageState, time
         bar(c, cl, yt, cr - cl, Math.max(2, g.u * 0.014 * (g.width(yt) / g.near)));
         c.fill();
         c.globalAlpha = 1;
-        noteHead(c, g, i, yh, PALETTE.cyan, held ? PALETTE.bone : "#c8f6ff", a);
+        noteHead(c, g, i, yh, PALETTE.cyan, held ? PALETTE.bone : PALETTE.noteCore, a);
       } else {
         noteHead(c, g, i, yh, i === CENTRE ? PALETTE.gold : PALETTE.cyan, PALETTE.bone, fadeIn * (passed ? 0.5 : 1));
       }
