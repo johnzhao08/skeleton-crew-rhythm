@@ -743,6 +743,15 @@ function frame(): void {
 }
 
 showProfile();
+/** Setup also lists every bundled song's credit, alongside the song card's own. */
+$("music-credits").replaceChildren(
+  ...BUNDLED.flatMap((t, i) => {
+    const a = document.createElement("a");
+    a.href = t.creditHref;
+    a.textContent = `“${t.title}” by ${t.artist}`;
+    return [i ? document.createElement("br") : "", "Music: ", a, ", CC0"];
+  }),
+);
 buildMenu();
 buildSwatches();
 buildSongChoices();

@@ -128,7 +128,6 @@ function selectBoss(b: BossDef): void {
   $("lede").textContent = `Survive to the end of the song. Each parry reflects its slam onto the ${b.name.split(" ").at(-1)!.toLowerCase()}, and the damage you reflect is your score.`;
   $("artist").textContent = b.song.artist;
   $("jacket").innerHTML = cardOf(b.id).querySelector("svg")!.innerHTML;
-  $("title-credit").replaceChildren(...credit(b.song));
   song = current = timeline = score = using = null;
   $("song-title").textContent = b.song.title;
   $("slam-count").textContent = "—";
@@ -198,8 +197,8 @@ for (const b of BOSSES) {
   field("song").textContent = b.song.title;
   field("artist").textContent = b.song.artist;
   field("meta").textContent = `${n} slams · ${bpm} BPM · ${bpm >= 140 ? "fast" : "steady"}`;
-  field("credit").replaceChildren(...credit(b.song));
 }
+$("music-credits").replaceChildren(...BOSSES.flatMap((b, i) => [i ? document.createElement("br") : "", "Music: ", ...credit(b.song)]));
 // The author screen stays put while it waits, so a take cannot start behind the menu.
 for (const el of document.querySelectorAll<HTMLElement>(".to-menu")) el.onclick = () => (screen === "author" && pending ? undefined : navigate("back"));
 

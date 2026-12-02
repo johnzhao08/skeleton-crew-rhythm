@@ -183,7 +183,6 @@ button.go:disabled kbd.hint { opacity: 0.6; }
 .boss .song { font-size: 14px; }
 .boss .artist { font-size: 13px; }
 .boss .plate-meta { margin-top: 6px; }
-.credit { margin-top: 6px; color: var(--mute); font: 400 11px/1.5 var(--body); overflow-wrap: anywhere; }
 .pick-hint { position: absolute; top: 16px; right: 16px; visibility: hidden; }
 .boss[data-on] .pick-hint { visibility: visible; }
 .menu-keys kbd { font-size: 10px; }
@@ -342,7 +341,7 @@ h1 {
 @keyframes panel-in { from { transform: translateX(24px); opacity: 0; } }
 .panel-head { display: flex; justify-content: space-between; align-items: center; }
 h2 { margin: 0; font: 800 22px var(--display); letter-spacing: -0.02em; }
-h3 { margin: 0 0 10px; font: 800 17px/1 var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bone); }
+h3 { margin: 0 0 10px; font: 700 13px var(--display); color: var(--danger-hi); }
 .panel section { display: flex; flex-direction: column; gap: 10px; }
 .help { margin: 0; color: var(--mute); font-size: 13px; }
 kbd { font: 500 11px var(--mono); padding: 1px 6px; background: var(--ink-3); border: 1px solid var(--line); border-radius: 3px; color: var(--bone); }

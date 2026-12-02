@@ -36,7 +36,6 @@
           <p class="song" data-f="song"></p>
           <p class="artist" data-f="artist"></p>
           <p class="plate-meta" data-f="meta"></p>
-          <p class="credit" data-f="credit"></p>
           <kbd class="pick-hint" aria-hidden="true">Enter</kbd>
         </article>
         <article class="boss" data-id="maestro">
@@ -54,7 +53,6 @@
           <p class="song" data-f="song"></p>
           <p class="artist" data-f="artist"></p>
           <p class="plate-meta" data-f="meta"></p>
-          <p class="credit" data-f="credit"></p>
           <kbd class="pick-hint" aria-hidden="true">Enter</kbd>
         </article>
         <article class="boss author" data-id="author">
@@ -82,7 +80,7 @@
         <div class="plate-text">
           <p id="song-title" class="song"></p>
           <p id="artist" class="artist"></p>
-          <p class="plate-meta"><span id="slam-count">—</span> slams · <span id="title-credit"></span></p>
+          <p class="plate-meta"><span id="slam-count">—</span> slams</p>
         </div>
       </div>
       <div class="keys" aria-label="Controls: arrow keys or W A S D">
@@ -191,6 +189,12 @@
           <button id="replay" disabled>Replay last fight</button>
         </div>
         <div id="replay-summary" class="readout"></div>
+      </section>
+
+      <section>
+        <h3>Credits</h3>
+        <p id="music-credits" class="fine"></p>
+        <p class="fine">Type: Unbounded and Martian Mono, SIL Open Font License.</p>
       </section>
     </aside>
     <script type="module" src="/src/main.ts"></script>
