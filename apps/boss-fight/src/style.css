@@ -155,7 +155,7 @@ button.go:disabled kbd.hint { opacity: 0.6; }
 @keyframes card-in { from { opacity: 0; transform: translate(-12px, -50%); } }
 
 /* Menu: two boss cards side by side; the selected one lifts, turns bone-edged and shows its key. */
-.menu-card { width: min(640px, calc(50vw - 96px)); }
+.menu-card { width: min(640px, calc(50vw - 150px)); }
 .menu-card h1 { font-size: clamp(36px, 4vw, 60px); }
 .bosses { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; }
 .boss {
