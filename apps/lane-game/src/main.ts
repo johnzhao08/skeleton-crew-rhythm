@@ -8,8 +8,10 @@ import { AuthoringSession, fetchTrack, importChart, type Track } from "@skeleton
 import type { Score, Song } from "@skeleton-crew/game";
 import { NIGHT_LANES as GAME } from "./game.ts";
 import { drawStage, type Beam, type Grade, type Hit } from "./render.ts";
+import { jacketSvg } from "./jacket.ts";
+import { THEMES, applyTheme, cssVars, type Theme } from "./themes.ts";
+import { BUNDLED, type BundledTrack } from "./tracks.ts";
 import { accuracyText, rollingScore, scoreDigits, songProgress } from "./visuals.ts";
-import bundled from "./song.chart.json" with { type: "json" };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -26,7 +28,14 @@ const play = new PlaySession(runtime, GAME.keyLanes);
 const calibrator = new Calibrator({ ctx, onTapDone: showTapResult });
 const author = new AuthoringSession(GAME.plugin, GAME.recording, { worker: () => new Worker(new URL("./analysisWorker.ts", import.meta.url), { type: "module" }) });
 
+let current: BundledTrack = BUNDLED[0]!;
 let track: Track | null = null;
+/** Decoded audio per song id, so picking a song again is instant. */
+const tracks = new Map<string, Promise<Track>>();
+/** Bumped on every pick, so a song that finishes loading late cannot replace a newer pick. */
+let selection = 0;
+/** True while a take is being prepared (beat analysis), so the song cannot change under it. */
+let opening = false;
 let song: Song | null = null;
 let timeline: CueTimeline | null = null;
 let score: Score | null = null;
@@ -63,16 +72,17 @@ function resetRun(): void {
 resetRun();
 
 // ---------- Screens ----------
-type Screen = "title" | "play" | "results";
+type Screen = "menu" | "title" | "play" | "results";
 function show(screen: Screen): void {
+  $("menu").hidden = screen !== "menu";
   $("title").hidden = screen !== "title";
   $("hud").hidden = $("progress").hidden = screen !== "play";
   $("result").hidden = screen !== "results";
   button("stop").hidden = screen !== "play";
   // Results has its own Setup button, so the corner one only shows on the title.
-  button("panel-toggle").hidden = screen !== "title";
+  button("panel-toggle").hidden = button("songs").hidden = screen !== "title";
   button("record").disabled = screen === "play";
-  if (screen === "play") setPanel(false);
+  if (screen === "play" || screen === "menu") setPanel(false);
 }
 
 function setPanel(open: boolean): void {
@@ -87,6 +97,95 @@ function bpmOf(grid: BeatGrid | null): string {
   if (!grid || grid.times.length < 2) return "–";
   const gaps = grid.times.slice(1).map((t, i) => t - grid.times[i]!).sort((a, b) => a - b);
   return String(Math.round(60 / gaps[Math.floor(gaps.length / 2)]!));
+}
+
+// ---------- Songs and themes ----------
+function setTheme(theme: Theme): void {
+  applyTheme(theme, document.documentElement);
+  document.querySelector('meta[name="theme-color"]')!.setAttribute("content", theme.colors.ground);
+}
+
+function loadTrack(t: BundledTrack): Promise<Track> {
+  let p = tracks.get(t.id);
+  if (!p) {
+    p = fetchTrack(ctx, new URL(`music/${t.file}`, document.baseURI), t.file);
+    p.catch(() => tracks.delete(t.id));
+    tracks.set(t.id, p);
+  }
+  return p;
+}
+
+/** Title, artist and jacket of the selected song on the song card, the HUD plate and results. */
+function showSong(t: BundledTrack): void {
+  for (const where of ["card", "plate", "res"]) {
+    $(`${where}-jacket`).innerHTML = jacketSvg(THEMES[t.theme], `${where}-${t.id}`);
+    $(`${where}-title`).textContent = t.title;
+    $(`${where}-artist`).textContent = t.artist;
+  }
+  const credit = $<HTMLAnchorElement>("credit");
+  credit.href = t.creditHref;
+  credit.textContent = `“${t.title}” by ${t.artist}`;
+  for (const id of ["bpm", "note-count", "hold-count", "length"]) $(id).textContent = "–";
+  $("chart-info").textContent = "";
+}
+
+function pick(t: BundledTrack): void {
+  if (opening || author.recording || play.active) return;
+  const token = ++selection;
+  current = t;
+  track = null;
+  song = null;
+  button("play").disabled = true;
+  setTheme(THEMES[t.theme]);
+  showSong(t);
+  show("title");
+  // The authoring draft belongs to one song's audio; its controls wait until that song is chosen again.
+  button("undo").disabled = button("clear").disabled = button("export").disabled = true;
+  $("author-status").textContent = "";
+  say(`Loading ${t.title}…`);
+  loadTrack(t)
+    .then((loaded) => {
+      if (token !== selection) return;
+      track = loaded;
+      useChart(t.chart, "bundled chart");
+      say("");
+      if (!$("title").hidden) button("play").focus({ preventScroll: true });
+    })
+    .catch((err) => token === selection && say(`Could not load ${t.title}: ${(err as Error).message}`));
+}
+
+function showMenu(): void {
+  if (opening || author.recording || play.active) return;
+  setTheme(THEMES[current.theme]);
+  show("menu");
+  say("");
+  ($("song-row").children[BUNDLED.indexOf(current)] as HTMLElement | undefined)?.focus({ preventScroll: true });
+}
+
+function buildMenu(): void {
+  const row = $("song-row");
+  for (const t of BUNDLED) {
+    const theme = THEMES[t.theme];
+    const card = document.createElement("button");
+    card.className = "song-pick";
+    for (const [name, value] of Object.entries(cssVars(theme))) card.style.setProperty(name, value);
+    card.innerHTML = `<span class="jacket pick-jacket">${jacketSvg(theme, `menu-${t.id}`)}</span><span class="pick-info">`
+      + `<span class="pick-title"></span><span class="pick-artist"></span><span class="pick-meta"></span>`
+      + `<span class="pick-theme">${theme.name}<i></i><i></i><i></i></span></span>`;
+    const text = (cls: string, value: string) => (card.querySelector(`.${cls}`)!.textContent = value);
+    text("pick-title", t.title);
+    text("pick-artist", t.artist);
+    text("pick-meta", `${bpmOf(GAME.load(t.chart).compiled.grid)} BPM · ${clockText(t.chart.recording.duration)}`);
+    card.onpointerenter = card.onfocus = () => setTheme(theme);
+    card.onclick = () => pick(t);
+    row.append(card);
+  }
+  // Leaving the row without choosing puts back the selected song's theme.
+  row.onpointerleave = () => {
+    const focused = [...row.children].indexOf(document.activeElement as Element);
+    setTheme(THEMES[BUNDLED[focused]?.theme ?? current.theme]);
+  };
+  row.addEventListener("focusout", (e) => row.contains(e.relatedTarget as Node | null) || setTheme(THEMES[current.theme]));
 }
 
 // ---------- Chart ----------
@@ -219,24 +318,33 @@ $("play").onclick = () => void start();
 $("again").onclick = () => void start();
 $("stop").onclick = () => (author.recording ? finishTake() : end("stopped"));
 $("res-setup").onclick = () => setPanel(true);
+$("res-songs").onclick = $("songs").onclick = showMenu;
 
 // ---------- Authoring ----------
+/** The authoring draft, when it was made on the selected song's audio. */
+const draft = () => (track && author.track === track ? author.chart : null);
+
 function showDraft(prefix: string): void {
-  const n = author.chart?.cues.length ?? 0;
+  const n = draft()?.cues.length ?? 0;
   $("author-status").textContent = `${prefix} Draft: ${n} notes.`;
   button("undo").disabled = !author.canUndo;
   button("clear").disabled = button("export").disabled = n === 0;
-  if (!n || !useChart(author.chart!, "your chart")) useChart(bundled as Chart, "bundled chart");
+  if (!n || !useChart(draft()!, "your chart")) useChart(current.chart, "bundled chart");
 }
 
 async function startTake(): Promise<void> {
-  if (!track || play.active || author.recording) return;
-  calibrator.cancelTapTest();
-  if (ctx.state !== "running") await ctx.resume();
-  $("author-status").textContent = "Finding beats…";
-  await author.open(track);
-  runtime.calibration = calibrator.calibration;
-  await author.startTake(runtime, { clicks: "beats" });
+  if (!track || play.active || author.recording || opening) return;
+  opening = true;
+  try {
+    calibrator.cancelTapTest();
+    if (ctx.state !== "running") await ctx.resume();
+    $("author-status").textContent = "Finding beats…";
+    await author.open(track);
+    runtime.calibration = calibrator.calibration;
+    await author.startTake(runtime, { clicks: "beats" });
+  } finally {
+    opening = false;
+  }
   timeline = new CueTimeline(GAME.load(author.chart!).compiled.cues);
   resetRun();
   score = null;
@@ -254,10 +362,10 @@ function finishTake(): void {
 }
 
 $("record").onclick = () => void startTake().catch((err) => ($("author-status").textContent = `Could not record: ${(err as Error).message}`));
-$("undo").onclick = () => author.undo() && showDraft("Take undone.");
-$("clear").onclick = () => (author.clear(), showDraft("Cleared."));
+$("undo").onclick = () => draft() && author.undo() && showDraft("Take undone.");
+$("clear").onclick = () => draft() && (author.clear(), showDraft("Cleared."));
 $("export").onclick = () => {
-  const out = author.export();
+  const out = draft() && author.export();
   if (!out) return;
   if (!out.ok) return void ($("author-status").textContent = `Cannot export: ${out.errors.slice(0, 3).join("; ")}`);
   const a = document.createElement("a");
@@ -278,7 +386,7 @@ $<HTMLInputElement>("chart-file").onchange = async (e) => {
     say(`Could not read ${f.name}: ${(err as Error).message}`);
   }
 };
-$("chart-default").onclick = () => void (!play.active && !author.recording && useChart(bundled as Chart, "bundled chart"));
+$("chart-default").onclick = () => void (track && !play.active && !author.recording && useChart(current.chart, "bundled chart"));
 
 // ---------- Calibration ----------
 function showProfile(): void {
@@ -322,9 +430,16 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   if (e.code === "Escape" && type === "down") {
     if (play.active || author.recording) return author.recording ? finishTake() : end("stopped");
     if (!$("panel").hidden) return setPanel(false);
+    if (!$("title").hidden) return showMenu();
   }
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT") return;
+  if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && type === "down" && !$("menu").hidden) {
+    const cards = [...$("song-row").querySelectorAll<HTMLButtonElement>(".song-pick")];
+    const at = cards.indexOf(target as HTMLButtonElement);
+    const next = at < 0 ? (e.code === "ArrowLeft" ? cards.length - 1 : 0) : Math.max(0, Math.min(cards.length - 1, at + (e.code === "ArrowLeft" ? -1 : 1)));
+    return e.preventDefault(), void cards[next]?.focus();
+  }
   if ((e.code === "Enter" || e.code === "NumpadEnter") && type === "down" && !e.repeat) {
     // A focused button or link handles Enter itself; anywhere else, with Setup closed, Enter plays
     // from the title or retries from the results.
@@ -418,15 +533,12 @@ function frame(): void {
 }
 
 showProfile();
-show("title");
-fetchTrack(ctx, new URL("music/4.35.flac", document.baseURI), "4.35.flac")
-  .then((t) => {
-    track = t;
-    useChart(bundled as Chart, "bundled chart");
-    say("");
-    button("play").focus({ preventScroll: true });
-  })
-  .catch((err) => say(`Could not load the song: ${(err as Error).message}`));
+buildMenu();
+setTheme(THEMES[current.theme]);
+showSong(current);
+show("menu");
+// Fetch the first song now, so picking it is instant; an error surfaces when it is picked.
+void loadTrack(current);
 
 // Canvas text waits for the display faces, so no frame is drawn in a fallback font.
 const faces = ['800 40px "Saira Condensed"', '600 20px "Saira Condensed"', "500 16px Saira"].map((f) => document.fonts.load(f));

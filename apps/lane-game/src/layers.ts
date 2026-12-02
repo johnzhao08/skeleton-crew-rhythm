@@ -1,21 +1,10 @@
-// The Night Lanes stage's palette, perspective geometry, the two static layers (sky and
-// highway) and the light sprites (moon, key beams). All are drawn once per canvas size into
+// The Night Lanes stage's perspective geometry, the two static layers (sky and
+// highway) and the light sprites (moon, key beams). All are drawn once per canvas size and theme into
 // offscreen canvases, so a frame only blits them and spends its time on what moves with the song.
 
-export const PALETTE = {
-  ground: "#07061a",
-  sky: "#120f33",
-  lane: "#100e2c",
-  laneAlt: "#141238",
-  divider: "#2b2766",
-  pink: "#ff4fa3",
-  cyan: "#4fe3ff",
-  gold: "#ffd84f",
-  bone: "#f6f4ff",
-  mute: "#9b97cc",
-  bad: "#8a86c4",
-  miss: "#ff5b6e",
-} as const;
+import { PALETTE, paletteVersion } from "./themes.ts";
+
+export { PALETTE };
 
 export const DISPLAY = '"Saira Condensed", "Arial Narrow", sans-serif';
 export const UI = 'Saira, system-ui, sans-serif';
@@ -117,9 +106,9 @@ function sprite(w: number, h: number, dpr: number, draw: (c: CanvasRenderingCont
   return { canvas, x, y, w, h };
 }
 
-/** The static layers and sprites for this size, drawn once and reused until the size changes. */
+/** The static layers and sprites for this size, drawn once and reused until the size or theme changes. */
 export function layers(w: number, h: number, dpr: number): Layers {
-  const key = `${w}x${h}@${dpr}`;
+  const key = `${w}x${h}@${dpr}#${paletteVersion()}`;
   if (cache?.key === key) return cache;
   const g = geometry(w, h);
   const r = moon(g).r;

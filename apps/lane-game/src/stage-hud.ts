@@ -51,8 +51,10 @@ export const PERFECT_MS = NIGHT_LANES.settings.grades[0]!.withinMs;
 export const WINDOWS = NIGHT_LANES.settings.grades.map((g) => g.withinMs);
 export const LIMIT_MS = WINDOWS[WINDOWS.length - 1]!;
 
-export const GRADE_COLOR: Record<Grade, string> = {
-  perfect: PALETTE.gold, great: PALETTE.pink, good: PALETTE.cyan, bad: PALETTE.bad, miss: PALETTE.miss,
+/** Read from the live palette on every access, so it follows the theme. */
+export const GRADE_COLOR: Readonly<Record<Grade, string>> = {
+  get perfect() { return PALETTE.gold; }, get great() { return PALETTE.pink; }, get good() { return PALETTE.cyan; },
+  get bad() { return PALETTE.bad; }, get miss() { return PALETTE.miss; },
 };
 
 export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -120,9 +122,6 @@ export function drawBursts(c: CanvasRenderingContext2D, g: Geometry, s: StageSta
   c.globalCompositeOperation = "source-over";
 }
 
-const CAP_EDGE = rgba(PALETTE.bone, 0.6);
-const CAP_FACE = rgba(PALETTE.bone, 0.08);
-
 export function drawReceptors(c: CanvasRenderingContext2D, g: Geometry, s: StageState): void {
   const y0 = g.judge + g.u * 0.018;
   const ch = g.u * 0.058;
@@ -138,14 +137,14 @@ export function drawReceptors(c: CanvasRenderingContext2D, g: Geometry, s: Stage
     c.fillStyle = down ? PALETTE.pink : PALETTE.laneAlt;
     c.fill();
     c.lineWidth = 1;
-    c.strokeStyle = down ? CAP_EDGE : PALETTE.divider;
+    c.strokeStyle = down ? rgba(PALETTE.bone, 0.6) : PALETTE.divider;
     c.stroke();
     if (!down) {
       // A lit top edge reads as the face of a key.
-      c.fillStyle = CAP_FACE;
+      c.fillStyle = rgba(PALETTE.bone, 0.08);
       c.fillRect(x + 3, y + 2, cw - 6, 2);
     }
-    const ink = down ? "#2a0018" : i === CENTRE ? PALETTE.gold : PALETTE.bone;
+    const ink = down ? PALETTE.ink : i === CENTRE ? PALETTE.gold : PALETTE.bone;
     const cx = x + cw / 2;
     const cy = y + ch / 2;
     if (i === CENTRE) {
@@ -173,7 +172,7 @@ export function drawReceptors(c: CanvasRenderingContext2D, g: Geometry, s: Stage
 }
 
 /** The hit-error bar's window bands, widest first: BAD, GOOD, GREAT, PERFECT. */
-const BANDS: readonly (readonly [number, string])[] = [
+const bands = (): readonly (readonly [number, string])[] => [
   [LIMIT_MS, rgba(PALETTE.bad, 0.35)],
   [WINDOWS[2]!, rgba(PALETTE.cyan, 0.55)],
   [WINDOWS[1]!, rgba(PALETTE.pink, 0.7)],
@@ -184,7 +183,7 @@ export function drawErrorBar(c: CanvasRenderingContext2D, g: Geometry, s: StageS
   const cx = g.w / 2;
   const yy = g.judge + g.u * 0.118;
   const half = g.u * (120 / 900);
-  for (const [ms, color] of BANDS) {
+  for (const [ms, color] of bands()) {
     const bw = (ms / LIMIT_MS) * half;
     c.fillStyle = color;
     c.fillRect(cx - bw, yy - 2, bw * 2, 4);
@@ -205,13 +204,11 @@ export function drawErrorBar(c: CanvasRenderingContext2D, g: Geometry, s: StageS
   c.textBaseline = "alphabetic";
 }
 
-const OUTLINE = rgba(PALETTE.ground, 0.85);
-
 /** Text drawn with a dark outline under it, so it reads over notes and beams. */
 function outlined(c: CanvasRenderingContext2D, text: string, x: number, y: number, fill: string, outline: number): void {
   c.lineJoin = "round";
   c.lineWidth = outline;
-  c.strokeStyle = OUTLINE;
+  c.strokeStyle = rgba(PALETTE.ground, 0.85);
   c.strokeText(text, x, y);
   c.fillStyle = fill;
   c.fillText(text, x, y);
