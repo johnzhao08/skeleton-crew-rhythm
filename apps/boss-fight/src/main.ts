@@ -1,13 +1,13 @@
 // The Drum Lich's screens. Every rule and timing decision lives in the skeleton:
 // the engine (Calibrator, PlaySession, compareHitch), the editor (AuthoringSession)
 // and the fight's game settings (src/game.ts). This file only draws and forwards input.
-import { Calibrator, compareHitch, CueTimeline, InterruptionWatcher, matchRecording, PlaySession, RhythmRuntime, scheduleClick, visualSongTime, type Chart, type Judgement, type Verdict } from "@skeleton-crew/engine";
+import { Calibrator, compareHitch, CueTimeline, inputSongTime, InterruptionWatcher, matchRecording, PlaySession, RhythmRuntime, scheduleClick, visualSongTime, type Chart, type Judgement, type Verdict } from "@skeleton-crew/engine";
 import { AuthoringSession, fetchTrack, importChart, openTrack, trackFor, type Track } from "@skeleton-crew/editor";
 import type { Score, ScoreEvent, Song } from "@skeleton-crew/game";
 import bundled from "./encounter.chart.json" with { type: "json" };
 import { FIGHT, type Direction } from "./game.ts";
 import { drawArena } from "./render.ts";
-import { countdownTimes, damageTaken, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
+import { countdownTimes, damageTaken, earliestSlam, fightGrade, OUTRO_MS, outroProgress, slamDirection, STRIKE, type Hit } from "./visuals.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => $<HTMLButtonElement>(id);
@@ -44,6 +44,8 @@ let span: { start: number; end: number } | null = null;
 /** Visual song time of the fight's first warning: the countdown's FIGHT. */
 let go: number | null = null;
 let starting = false;
+/** The beat grid of the take being recorded, for its 3-2-1-START countdown. */
+let takeGrid: Song["compiled"]["grid"] | null = null;
 
 /** "ON TIME +3 ms", "EARLY −62 ms", "LATE +80 ms" or "MISS". */
 function feedbackText(j: Judgement): string {
@@ -305,11 +307,22 @@ async function startTake(): Promise<void> {
   if (ctx.state !== "running") await ctx.resume();
   await author.open(track, (p) => authorStatus(`Finding beats and drums… ${Math.round(p.fraction * 100)}%`));
   runtime.calibration = calibrator.calibration;
+  const draft = FIGHT.load(author.chart!).compiled;
+  // START lands on the first moment a slam's windup still fits inside the song. Presses before
+  // it are ignored. The take starts at 0 s, or earlier (silence) when the 3-2-1 needs the room.
+  const earliest = earliestSlam(draft.grid ?? null, FIGHT.settings.windupBeats ?? 0);
+  const from = Math.min(0, countdownTimes(draft.grid ?? null, earliest)[0]! - 0.4);
   await author.startTake(runtime, {
     clicks: $<HTMLInputElement>("author-clicks").checked ? "onsets" : "none",
     sound: (c) => (c.kind === "warning" ? (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.25, duration: 0.12 }) : null),
+    from,
+    earliest,
   });
-  timeline = new CueTimeline(FIGHT.load(author.chart!).compiled.cues);
+  timeline = new CueTimeline(draft.cues);
+  takeGrid = draft.grid ?? null;
+  go = earliest;
+  pressAt = -Infinity;
+  pressDir = null;
   current = null;
   showPanel(false);
   $("title-card").hidden = true;
@@ -317,7 +330,7 @@ async function startTake(): Promise<void> {
   button("start").disabled = true;
   button("author-record").textContent = button("stop").textContent = "Stop take";
   button("stop").hidden = false;
-  authorStatus("Recording: press a direction on each sound that should attack.");
+  authorStatus("Recording: after 3, 2, 1, START, press a direction on each sound that should attack.");
 }
 
 function finishTake(): void {
@@ -325,6 +338,12 @@ function finishTake(): void {
   button("author-record").textContent = "Record a take";
   button("stop").textContent = "Stop fight";
   button("stop").hidden = true;
+  takeGrid = null;
+  go = null;
+  pressAt = -Infinity;
+  pressDir = null;
+  // Back to the title card, so Start fight plays the chart just recorded.
+  $("title-card").hidden = false;
   showDraft(`Take added ${ids.filter((id) => id.startsWith("slam")).length} attacks.`);
 }
 
@@ -441,6 +460,8 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   const lane = play.key(e, type) as Direction | null;
   if (!lane || !(play.active || author.recording)) return;
   e.preventDefault();
+  // Before START a take ignores presses, so the shield stays down too.
+  if (author.recording && go !== null && inputSongTime(runtime.clock.heardAt(e.timeStamp), runtime.calibration) < go) return;
   if (author.recording && !e.repeat) author.key(lane, e.timeStamp, type);
   if (type === "down" && !e.repeat) {
     pressAt = visualSongTime(runtime.clock.heardAt(e.timeStamp), runtime.calibration);
@@ -466,7 +487,7 @@ function frame(): void {
   drawArena($<HTMLCanvasElement>("arena"), {
     t: f.visual,
     timeline: live ? timeline : null,
-    grid: current?.compiled.grid ?? null,
+    grid: (author.recording ? takeGrid : current?.compiled.grid) ?? null,
     combat: score,
     verdicts,
     feedback: live ? feedback : null,
@@ -476,7 +497,8 @@ function frame(): void {
     hits,
     playerHits,
     comboAt,
-    go: play.active ? go : null,
+    go: play.active || author.recording ? go : null,
+    goLabel: author.recording ? "START" : "FIGHT",
     span: play.active || outro ? span : null,
     outro: outro ? { kind: outro.kind, progress: outroProgress(outro.startMs, performance.now()) } : null,
   });

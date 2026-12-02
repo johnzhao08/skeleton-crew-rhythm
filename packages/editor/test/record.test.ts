@@ -73,4 +73,13 @@ describe("recordTaps", () => {
     ]);
     expect(ids).toEqual(["note1", "note2"]);
   });
+
+  it("drops a tap whose snapped time is before earliest, even when the press itself was after it", () => {
+    // 11.05 is after earliest (11.03) but snaps back to the onset at 11.02.
+    const { ids } = recordTaps(chart(), plugin, [
+      { lane: "a", time: 11.05 },
+      { lane: "b", time: 11.5 },
+    ], { onsetWindow: 0.05, earliest: 11.03 });
+    expect(ids).toEqual(["note1"]);
+  });
 });
