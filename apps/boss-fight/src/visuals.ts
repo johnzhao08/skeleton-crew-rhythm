@@ -709,3 +709,10 @@ export function maestroSpot(home: { x: number; y: number }, timeline: CueTimelin
   }
   return { x, y, sway: float.amount ? float.x * 0.12 * drift : 0 };
 }
+
+/**
+ * The clock the boss's own motion (spin, orbit, ghost sway) runs on. In a fight or take that is
+ * song time. On the menu and title there is no timeline and song time stands still, so the boss
+ * idles on the wall clock instead; nothing is judged there.
+ */
+export const bossClock = (timeline: CueTimeline | null, t: number, idleClock?: number): number => (timeline ? t : (idleClock ?? t));

@@ -3,7 +3,7 @@ import type { Score } from "@skeleton-crew/game";
 import { PLAYER_ORANGE, type BossDef, type Theme } from "./bosses.ts";
 import type { Direction } from "./game.ts";
 import { drawMaestro, drawMaestroDeath, drawWispGhost } from "./maestro.ts";
-import { attacksAt, beatPulse, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, launchAt, maestroSpot, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
+import { attacksAt, beatPulse, bossClock, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, launchAt, maestroSpot, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -561,6 +561,7 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const body = bossBody(base, moves, v.t, v.reducedMotion);
   // The maestro drifts about in quiet stretches and roams the whole screen in long ones (see maestroSpot).
   // Its spot is a function of song time alone, so in the outro, with song time frozen, it bursts where it floated to.
+  const clock = bossClock(v.timeline, v.t, v.idleClock);
   let sway = 0;
   if (v.boss.id === "maestro") {
     const spot = maestroSpot(body, v.timeline, v.t, { area: { w, h, px: base.px, py: base.py, keepOut: base.br * 1.6 + 40 * s, margin: base.br * 1.1, bottom: base.br * 1.2 + 70 * s }, br: base.br, reducedMotion: v.reducedMotion, idleClock: v.idleClock });
@@ -610,7 +611,8 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
     g.rotate(-body.angle);
     if (sway) g.rotate(sway);
     const look = Math.hypot(G.px - G.bx, G.py - G.by) || 1;
-    drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, v, attacks, pulse);
+    // The body spins and sways on bossClock, so it keeps moving on the menu and title too.
+    drawBoss(g, { ...G, bx: 0, by: 0, lookX: (G.px - G.bx) / look, lookY: (G.py - G.by) / look }, { ...v, t: clock }, attacks, pulse);
     g.restore();
   }
 
