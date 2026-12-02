@@ -4,12 +4,13 @@
 import {
   Calibrator, CueTimeline, InterruptionWatcher, PlaySession, RhythmRuntime, visualSongTime, type BeatGrid, type Chart, type Judgement,
 } from "@skeleton-crew/engine";
-import { AuthoringSession, fetchTrack, importChart, type Track } from "@skeleton-crew/editor";
+import { AuthoringSession, fetchTrack, importChart, openTrack, type Track } from "@skeleton-crew/editor";
 import type { Score, Song } from "@skeleton-crew/game";
 import { NIGHT_LANES as GAME } from "./game.ts";
 import { drawStage, type Beam, type Grade, type Hit } from "./render.ts";
 import { jacketSvg } from "./jacket.ts";
-import { THEMES, applyTheme, cssVars, type Theme } from "./themes.ts";
+import { checkAudioFile, checkDuration, loadThemeChoice, saveThemeChoice, songTitle } from "./custom.ts";
+import { CUSTOM_THEMES, THEMES, applyTheme, cssVars, type Theme, type ThemeId } from "./themes.ts";
 import { BUNDLED, type BundledTrack } from "./tracks.ts";
 import { accuracyText, rollingScore, scoreDigits, songProgress } from "./visuals.ts";
 
@@ -28,7 +29,23 @@ const play = new PlaySession(runtime, GAME.keyLanes);
 const calibrator = new Calibrator({ ctx, onTapDone: showTapResult });
 const author = new AuthoringSession(GAME.plugin, GAME.recording, { worker: () => new Worker(new URL("./analysisWorker.ts", import.meta.url), { type: "module" }) });
 
-let current: BundledTrack = BUNDLED[0]!;
+/** Browsers can refuse storage outright (privacy settings), so reading it may throw. */
+function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+/** The player's own song: decoded in this browser only, never uploaded anywhere. */
+const CUSTOM: { id: "custom"; title: string; artist: string; theme: ThemeId; track: Track | null } = {
+  id: "custom", title: "Your song", artist: "Your upload", theme: loadThemeChoice(storage()), track: null,
+};
+type Entry = BundledTrack | typeof CUSTOM;
+const ENTRIES: readonly Entry[] = [...BUNDLED, CUSTOM];
+const bundled = (e: Entry): e is BundledTrack => e !== CUSTOM;
+
+let current: Entry = BUNDLED[0]!;
 let track: Track | null = null;
 /** Decoded audio per song id, so picking a song again is instant. */
 const tracks = new Map<string, Promise<Track>>();
@@ -72,16 +89,17 @@ function resetRun(): void {
 resetRun();
 
 // ---------- Screens ----------
-type Screen = "menu" | "title" | "play" | "results";
+type Screen = "menu" | "title" | "custom" | "play" | "results";
 function show(screen: Screen): void {
   $("menu").hidden = screen !== "menu";
   $("title").hidden = screen !== "title";
+  $("custom").hidden = screen !== "custom";
   $("hud").hidden = $("progress").hidden = screen !== "play";
   $("result").hidden = screen !== "results";
   button("stop").hidden = screen !== "play";
-  // Results has its own Setup button, so the corner one only shows on the title.
-  button("panel-toggle").hidden = button("songs").hidden = screen !== "title";
-  button("record").disabled = screen === "play";
+  // Results has its own Setup button, so the corner one only shows on the song screens.
+  button("panel-toggle").hidden = button("songs").hidden = screen !== "title" && screen !== "custom";
+  button("record").disabled = screen !== "custom" || !track;
   if (screen === "play" || screen === "menu") setPanel(false);
 }
 
@@ -116,32 +134,40 @@ function loadTrack(t: BundledTrack): Promise<Track> {
 }
 
 /** Title, artist and jacket of the selected song on the song card, the HUD plate and results. */
-function showSong(t: BundledTrack): void {
+function showSong(t: Entry): void {
   for (const where of ["card", "plate", "res"]) {
     $(`${where}-jacket`).innerHTML = jacketSvg(THEMES[t.theme], `${where}-${t.id}`);
     $(`${where}-title`).textContent = t.title;
     $(`${where}-artist`).textContent = t.artist;
   }
   const credit = $<HTMLAnchorElement>("credit");
-  credit.href = t.creditHref;
-  credit.textContent = `“${t.title}” by ${t.artist}`;
+  if (bundled(t)) {
+    credit.href = t.creditHref;
+    credit.textContent = `“${t.title}” by ${t.artist}`;
+  }
   for (const id of ["bpm", "note-count", "hold-count", "length"]) $(id).textContent = "–";
   $("chart-info").textContent = "";
 }
 
-function pick(t: BundledTrack): void {
+function pick(t: Entry): void {
   if (opening || author.recording || play.active) return;
   const token = ++selection;
   current = t;
-  track = null;
-  song = null;
-  button("play").disabled = true;
+  track = bundled(t) ? null : t.track;
+  noSong();
   setTheme(THEMES[t.theme]);
   showSong(t);
-  show("title");
+  button("chart-default").hidden = !bundled(t);
   // The authoring draft belongs to one song's audio; its controls wait until that song is chosen again.
   button("undo").disabled = button("clear").disabled = button("export").disabled = true;
   $("author-status").textContent = "";
+  if (!bundled(t)) {
+    show("custom");
+    say("");
+    if (track) showDraft("");
+    return;
+  }
+  show("title");
   say(`Loading ${t.title}…`);
   loadTrack(t)
     .then((loaded) => {
@@ -159,31 +185,39 @@ function showMenu(): void {
   setTheme(THEMES[current.theme]);
   show("menu");
   say("");
-  ($("song-row").children[BUNDLED.indexOf(current)] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  ($("song-row").children[ENTRIES.indexOf(current)] as HTMLElement | undefined)?.focus({ preventScroll: true });
+}
+
+function fillCard(card: HTMLElement, theme: Theme, uid: string, title: string, artist: string, meta: string): void {
+  for (const [name, value] of Object.entries(cssVars(theme))) card.style.setProperty(name, value);
+  card.innerHTML = `<span class="jacket pick-jacket">${jacketSvg(theme, `menu-${uid}`)}</span><span class="pick-info">`
+    + `<span class="pick-title"></span><span class="pick-artist"></span><span class="pick-meta"></span>`
+    + `<span class="pick-theme">${theme.name}<i></i><i></i><i></i></span></span>`;
+  const text = (cls: string, value: string) => (card.querySelector(`.${cls}`)!.textContent = value);
+  text("pick-title", title);
+  text("pick-artist", artist);
+  text("pick-meta", meta);
 }
 
 function buildMenu(): void {
   const row = $("song-row");
-  for (const t of BUNDLED) {
-    const theme = THEMES[t.theme];
+  for (const t of ENTRIES) {
     const card = document.createElement("button");
     card.className = "song-pick";
-    for (const [name, value] of Object.entries(cssVars(theme))) card.style.setProperty(name, value);
-    card.innerHTML = `<span class="jacket pick-jacket">${jacketSvg(theme, `menu-${t.id}`)}</span><span class="pick-info">`
-      + `<span class="pick-title"></span><span class="pick-artist"></span><span class="pick-meta"></span>`
-      + `<span class="pick-theme">${theme.name}<i></i><i></i><i></i></span></span>`;
-    const text = (cls: string, value: string) => (card.querySelector(`.${cls}`)!.textContent = value);
-    text("pick-title", t.title);
-    text("pick-artist", t.artist);
-    text("pick-meta", `${bpmOf(GAME.load(t.chart).compiled.grid)} BPM · ${clockText(t.chart.recording.duration)}`);
-    card.onpointerenter = card.onfocus = () => setTheme(theme);
+    if (bundled(t)) fillCard(card, THEMES[t.theme], t.id, t.title, t.artist, `${bpmOf(GAME.load(t.chart).compiled.grid)} BPM · ${clockText(t.chart.recording.duration)}`);
+    else {
+      // chooseTheme draws the custom card, in whichever theme the player chose.
+      card.id = "custom-card";
+      card.classList.add("custom-pick");
+    }
+    card.onpointerenter = card.onfocus = () => setTheme(THEMES[t.theme]);
     card.onclick = () => pick(t);
     row.append(card);
   }
   // Leaving the row without choosing puts back the selected song's theme.
   row.onpointerleave = () => {
     const focused = [...row.children].indexOf(document.activeElement as Element);
-    setTheme(THEMES[BUNDLED[focused]?.theme ?? current.theme]);
+    setTheme(THEMES[ENTRIES[focused]?.theme ?? current.theme]);
   };
   row.addEventListener("focusout", (e) => row.contains(e.relatedTarget as Node | null) || setTheme(THEMES[current.theme]));
 }
@@ -205,8 +239,13 @@ function useChart(chart: Chart, source: string): boolean {
   $("hold-count").textContent = String(holds);
   $("length").textContent = clockText(chart.recording.duration);
   $("plate-meta").textContent = `${s.notes.length} notes · ${holds} holds · ${bpmOf(s.compiled.grid)} BPM`;
-  button("play").disabled = false;
+  button("play").disabled = button("custom-play").disabled = false;
   return true;
+}
+
+function noSong(): void {
+  song = null;
+  button("play").disabled = button("custom-play").disabled = true;
 }
 
 // ---------- Play ----------
@@ -314,7 +353,7 @@ function countUp(el: HTMLElement, to: number): void {
 
 runtime.on("ended", () => (author.recording ? finishTake() : end("ended")));
 runtime.on("interrupted", (e) => e.paused && say("Paused: the tab was hidden or audio stopped. Press Esc and play again."));
-$("play").onclick = () => void start();
+$("play").onclick = $("custom-play").onclick = () => void start();
 $("again").onclick = () => void start();
 $("stop").onclick = () => (author.recording ? finishTake() : end("stopped"));
 $("res-setup").onclick = () => setPanel(true);
@@ -326,15 +365,17 @@ const draft = () => (track && author.track === track ? author.chart : null);
 
 function showDraft(prefix: string): void {
   const n = draft()?.cues.length ?? 0;
-  $("author-status").textContent = `${prefix} Draft: ${n} notes.`;
+  $("author-status").textContent = `${prefix} Draft: ${n} notes.`.trim();
   button("undo").disabled = !author.canUndo;
   button("clear").disabled = button("export").disabled = n === 0;
-  if (!n || !useChart(draft()!, "your chart")) useChart(current.chart, "bundled chart");
+  if (n && useChart(draft()!, "your chart")) return;
+  if (bundled(current)) useChart(current.chart, "bundled chart");
+  else noSong();
 }
 
 async function startTake(): Promise<void> {
   if (!track || play.active || author.recording || opening) return;
-  opening = true;
+  $<HTMLInputElement>("music-file").disabled = opening = true;
   try {
     calibrator.cancelTapTest();
     if (ctx.state !== "running") await ctx.resume();
@@ -343,7 +384,7 @@ async function startTake(): Promise<void> {
     runtime.calibration = calibrator.calibration;
     await author.startTake(runtime, { clicks: "beats" });
   } finally {
-    opening = false;
+    $<HTMLInputElement>("music-file").disabled = opening = false;
   }
   timeline = new CueTimeline(GAME.load(author.chart!).compiled.cues);
   resetRun();
@@ -356,8 +397,7 @@ async function startTake(): Promise<void> {
 function finishTake(): void {
   const ids = author.finishTake();
   pressed.clear();
-  show("title");
-  setPanel(true);
+  show("custom");
   showDraft(`Take added ${ids.length} notes.`);
 }
 
@@ -386,7 +426,72 @@ $<HTMLInputElement>("chart-file").onchange = async (e) => {
     say(`Could not read ${f.name}: ${(err as Error).message}`);
   }
 };
-$("chart-default").onclick = () => void (track && !play.active && !author.recording && useChart(current.chart, "bundled chart"));
+$("chart-default").onclick = () => void (track && bundled(current) && !play.active && !author.recording && useChart(current.chart, "bundled chart"));
+
+// ---------- Custom song ----------
+const music = $<HTMLInputElement>("music-file");
+music.onchange = async () => {
+  const f = music.files?.[0];
+  music.value = "";
+  if (!f || opening || author.recording || play.active) return;
+  const line = $("music-status");
+  const file = checkAudioFile(f);
+  if (!file.ok) return void (line.textContent = file.reason);
+  line.textContent = `Reading ${f.name}…`;
+  try {
+    const t = await openTrack(ctx, f.name, await f.arrayBuffer());
+    const length = checkDuration(t.buffer.duration);
+    if (!length.ok) return void (line.textContent = length.reason);
+    // The song cannot change under a run or a take that started while the file was decoding.
+    if (opening || author.recording || play.active) return void (line.textContent = `${f.name} was not used: a run started while it loaded.`);
+    CUSTOM.track = t;
+    CUSTOM.title = songTitle(f.name);
+    $("custom-title").textContent = CUSTOM.title;
+    line.textContent = `${f.name} · ${clockText(t.buffer.duration)}`;
+    if (current === CUSTOM) pick(CUSTOM);
+  } catch (err) {
+    line.textContent = `Could not read ${f.name}: ${(err as Error).message}`;
+  }
+};
+
+/** Paint the custom song's jacket and menu card in the chosen theme, and mark its swatch. */
+function chooseTheme(id: ThemeId, focus = false): void {
+  CUSTOM.theme = id;
+  saveThemeChoice(storage(), id);
+  for (const b of $("swatches").querySelectorAll<HTMLButtonElement>(".swatch")) {
+    const on = b.dataset.theme === id;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on && focus) b.focus();
+  }
+  $("custom-jacket").innerHTML = jacketSvg(THEMES[id], "custom-xl");
+  fillCard($("custom-card"), THEMES[id], CUSTOM.id, "Your song", "Upload your music", "Record a chart · play it");
+  if (current !== CUSTOM) return;
+  setTheme(THEMES[id]);
+  showSong(CUSTOM);
+}
+
+function buildSwatches(): void {
+  const group = $("swatches");
+  for (const id of CUSTOM_THEMES) {
+    const b = document.createElement("button");
+    b.className = "swatch";
+    b.setAttribute("role", "radio");
+    b.dataset.theme = id;
+    for (const [name, value] of Object.entries(cssVars(THEMES[id]))) b.style.setProperty(name, value);
+    b.innerHTML = `${THEMES[id].name}<i></i><i></i><i></i>`;
+    b.onclick = () => chooseTheme(id);
+    group.append(b);
+  }
+  // Arrow keys move the choice, as in any radio group.
+  group.onkeydown = (e) => {
+    const step = ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as Record<string, number>)[e.code];
+    if (!step) return;
+    e.preventDefault();
+    const n = CUSTOM_THEMES.length;
+    chooseTheme(CUSTOM_THEMES[(CUSTOM_THEMES.indexOf(CUSTOM.theme) + step + n) % n]!, true);
+  };
+}
 
 // ---------- Calibration ----------
 function showProfile(): void {
@@ -430,7 +535,7 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   if (e.code === "Escape" && type === "down") {
     if (play.active || author.recording) return author.recording ? finishTake() : end("stopped");
     if (!$("panel").hidden) return setPanel(false);
-    if (!$("title").hidden) return showMenu();
+    if (!$("title").hidden || !$("custom").hidden) return showMenu();
   }
   const target = e.target as HTMLElement;
   if (target.tagName === "INPUT") return;
@@ -442,9 +547,9 @@ function onKey(e: KeyboardEvent, type: "down" | "up"): void {
   }
   if ((e.code === "Enter" || e.code === "NumpadEnter") && type === "down" && !e.repeat) {
     // A focused button or link handles Enter itself; anywhere else, with Setup closed, Enter plays
-    // from the title or retries from the results.
+    // from a song screen or retries from the results.
     if (target.closest("button, a") || !$("panel").hidden) return;
-    if (!$("title").hidden || !$("result").hidden) return e.preventDefault(), void start();
+    if (!$("title").hidden || !$("custom").hidden || !$("result").hidden) return e.preventDefault(), void start();
   }
   // Lane keys are only taken over while they mean something: a run, a take or the tap test.
   // Anywhere else Space and Enter keep their native job of pressing the focused button.
@@ -534,6 +639,8 @@ function frame(): void {
 
 showProfile();
 buildMenu();
+buildSwatches();
+chooseTheme(CUSTOM.theme);
 setTheme(THEMES[current.theme]);
 showSong(current);
 show("menu");

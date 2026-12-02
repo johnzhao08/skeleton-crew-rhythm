@@ -65,6 +65,39 @@
       </div>
     </section>
 
+    <section id="custom" class="select custom" aria-labelledby="custom-title" hidden>
+      <div id="custom-jacket" class="jacket jacket-xl" role="img" aria-label="Jacket art: a highway running into the moon"></div>
+      <div class="select-info">
+        <div class="song">
+          <p id="custom-title" class="song-title">Your song</p>
+          <p class="song-artist">Your upload</p>
+        </div>
+        <div class="part">
+          <h2 class="part-label">Music</h2>
+          <div class="row">
+            <label class="file">Choose music <input id="music-file" class="sr-only" type="file" accept="audio/*,.mp3,.wav,.ogg,.oga,.flac,.m4a,.aac,.opus,.webm" /></label>
+          </div>
+          <p id="music-status" class="fine" aria-live="polite">Up to 50 MB and 10 minutes. The music stays in this browser.</p>
+        </div>
+        <div class="part">
+          <h2 class="part-label">Colors</h2>
+          <div id="swatches" class="row" role="radiogroup" aria-label="Color theme"></div>
+        </div>
+        <div class="part">
+          <h2 class="part-label">Chart</h2>
+          <p class="fine">Record a take: the song plays with a click on each beat. Tap the lane keys, or hold them for a hold note. Each press snaps to the nearest quarter beat. Takes add up.</p>
+          <div class="row">
+            <button id="record" disabled>Record a take</button>
+            <button id="undo" disabled>Undo</button>
+            <button id="clear" disabled>Clear</button>
+            <button id="export" disabled>Export</button>
+          </div>
+          <p id="author-status" class="fine"></p>
+        </div>
+        <button id="custom-play" class="go play" disabled>Play <kbd>Enter</kbd></button>
+      </div>
+    </section>
+
     <p id="status" class="status" role="status"></p>
 
     <section id="result" class="results" hidden aria-label="Results">
@@ -113,15 +146,7 @@
       <label class="slider"><span>Visual offset</span> <input id="vis-off" type="range" min="-200" max="200" value="0" /> <output id="vis-off-v">0 ms</output></label>
       <div class="row"><button id="cal-save">Save for this setup</button><span id="cal-status" class="fine"></span></div>
 
-      <h2>Make a chart</h2>
-      <p class="fine">Record a take: the song plays with a click on each beat. Tap the lane keys, or hold them for a hold note. Each press snaps to the nearest quarter beat. Takes add up.</p>
-      <div class="row">
-        <button id="record">Record a take</button>
-        <button id="undo" disabled>Undo</button>
-        <button id="clear" disabled>Clear</button>
-        <button id="export" disabled>Export</button>
-      </div>
-      <p id="author-status" class="fine"></p>
+      <h2>Charts</h2>
       <div class="row">
         <label class="file">Load a chart <input id="chart-file" type="file" accept="application/json,.json" /></label>
         <button id="chart-default">Bundled chart</button>
