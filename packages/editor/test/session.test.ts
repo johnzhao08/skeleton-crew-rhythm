@@ -50,6 +50,28 @@ describe("AuthoringSession", () => {
     expect(s.recording).toBe(true);
   });
 
+  it("starts a take from a given song time, which may be before 0 s", async () => {
+    const s = session();
+    await s.open(track());
+    const rt = fakeRuntime();
+    await s.startTake(rt, { from: -1.5 });
+    expect(rt.log).toEqual(["buffer set", "chart", "seek -1.5", "play"]);
+  });
+
+  it("ignores presses heard before earliest and keeps the ones after it", async () => {
+    const s = session();
+    await s.open(track());
+    const rt = fakeRuntime();
+    await s.startTake(rt, { earliest: 11 });
+    s.key("a", 10_500, "down"); // before earliest: ignored, and so is its release
+    s.key("a", 10_550, "up");
+    s.key("b", 11_500, "down");
+    s.key("b", 11_550, "up");
+    const ids = s.finishTake();
+    expect(ids).toHaveLength(1);
+    expect(s.chart!.cues.map((c) => c.lane)).toEqual(["b"]);
+  });
+
   it("records key presses from their timestamps, calibrated, and adds them as notes when the take ends", async () => {
     const s = session();
     await s.open(track());

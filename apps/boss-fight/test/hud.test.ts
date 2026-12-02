@@ -1,6 +1,6 @@
 import { BeatGrid } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
-import { countdownAt, damageChips, damageTop, damageCounter, fadeAfter, healthGhost, punch, songProgress } from "../src/visuals.ts";
+import { countdownAt, damageChips, earliestSlam, damageTop, damageCounter, fadeAfter, healthGhost, punch, songProgress } from "../src/visuals.ts";
 
 describe("punch", () => {
   it("is at its peak at age 0 and exactly 1 at settle and after", () => {
@@ -227,6 +227,11 @@ describe("countdownAt", () => {
     expect(c.age).toBeCloseTo(0.2, 6);
   });
 
+  it("shows a different last label, such as START, for the same time", () => {
+    expect(countdownAt(grid, 2, 1.5, "START")).toEqual({ label: "1", age: 0 });
+    expect(countdownAt(grid, 2, 2.2, "START")).toEqual({ label: "START", age: expect.closeTo(0.2, 6) });
+  });
+
   it("shows FIGHT for 0.7 s", () => {
     expect(countdownAt(grid, 2, 2.69)?.label).toBe("FIGHT");
     expect(countdownAt(grid, 2, 2.71)).toBeNull();
@@ -281,5 +286,21 @@ describe("damageTop", () => {
 
   it("keeps its scaled position when that is already lower than the buttons", () => {
     expect(damageTop(10, 1)).toBe(340);
+  });
+});
+
+describe("earliestSlam", () => {
+  it("is the first time whose windup, that many beats earlier, starts at or after 0 s", () => {
+    // A beat every 0.5 s from 0.25 s: 0 s is beat -0.5, so two beats later is 0.75 s past the first marker.
+    const grid = new BeatGrid([0.25, 0.75, 1.25, 1.75, 2.25]);
+    const t = earliestSlam(grid, 2);
+    expect(t).toBeGreaterThan(1);
+    expect(t).toBeLessThan(1.01);
+    expect(grid.timeAt(grid.beatAt(t) - 2)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("is 0 with no beat grid or no windup", () => {
+    expect(earliestSlam(null, 2)).toBe(0);
+    expect(earliestSlam(new BeatGrid([0.25, 0.75, 1.25]), 0)).toBe(0);
   });
 });
