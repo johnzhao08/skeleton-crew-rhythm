@@ -38,3 +38,37 @@ export function menuStep(current: string, step: -1 | 1): string {
   const i = Math.max(0, Math.min(MENU_CARDS.length - 1, MENU_CARDS.indexOf(current) + step));
   return MENU_CARDS[i]!;
 }
+
+/** What the author screen knows when it decides which controls to offer. */
+export interface AuthorState {
+  /** Analysis, take startup or an upload decode is under way. */
+  pending: boolean;
+  recording: boolean;
+  /** The draft was recorded on the chosen song's audio. */
+  draftHere: boolean;
+  /** Cues and slams in the draft. */
+  cues: number;
+  slams: number;
+  canUndo: boolean;
+  /** The chosen song's audio has loaded. */
+  hasTrack: boolean;
+}
+
+/**
+ * Which author-screen controls are enabled (true) for a state. While anything is pending, nothing
+ * that changes the draft, the song or the boss is offered, so stale work cannot land on a newer choice.
+ */
+export function authorControls(s: AuthorState): Record<"record" | "undo" | "clear" | "export" | "fight" | "choices" | "upload" | "clicks", boolean> {
+  const free = !s.pending;
+  const has = free && s.draftHere && s.cues > 0 && !s.recording;
+  return {
+    record: free && (s.hasTrack || s.recording),
+    undo: free && s.draftHere && s.canUndo && !s.recording,
+    clear: has,
+    export: has,
+    fight: free && s.draftHere && s.slams > 0 && !s.recording,
+    choices: free,
+    upload: free,
+    clicks: free,
+  };
+}
