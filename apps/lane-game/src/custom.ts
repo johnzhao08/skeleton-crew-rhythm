@@ -6,6 +6,22 @@ export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MIN_SECONDS = 10;
 export const MAX_SECONDS = 600;
 export const THEME_KEY = "night-lanes.custom-theme";
+/** The custom card's name, and the title of an upload whose file name leaves nothing to show. */
+export const CUSTOM_TITLE = "Custom";
+/** The song choice that means the player's own file. */
+export const UPLOAD = "upload";
+
+export interface CustomSong { id: string; label: string; by: string }
+
+/** The songs a custom chart can be recorded on: each bundled song in menu order, then an upload. */
+export function customSongs(bundled: readonly { id: string; title: string; artist: string }[]): CustomSong[] {
+  return [...bundled.map((b) => ({ id: b.id, label: b.title, by: b.artist })), { id: UPLOAD, label: "Upload your own", by: "" }];
+}
+
+/** A bundled song works without any upload, so the custom screen starts on the first one. */
+export function defaultCustomSong(bundled: readonly { id: string }[]): string {
+  return bundled[0]?.id ?? UPLOAD;
+}
 
 export type Check = { ok: true } | { ok: false; reason: string };
 const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus", "webm"]);
@@ -29,7 +45,7 @@ export function checkDuration(seconds: number): Check {
 /** A display title from a file name: no extension, underscores as spaces, at most 40 characters. */
 export function songTitle(fileName: string): string {
   const title = fileName.replace(/\.[^.]*$/, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
-  if (!title) return "Your song";
+  if (!title) return CUSTOM_TITLE;
   const chars = [...title];
   return chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : title;
 }
