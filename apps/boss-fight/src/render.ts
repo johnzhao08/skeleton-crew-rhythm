@@ -3,7 +3,7 @@ import type { Score } from "@skeleton-crew/game";
 import { PLAYER_ORANGE, type BossDef, type Theme } from "./bosses.ts";
 import type { Direction } from "./game.ts";
 import { drawMaestro, drawMaestroDeath, drawWispGhost } from "./maestro.ts";
-import { attacksAt, beatPulse, bossClock, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, launchAt, maestroSpot, shockFronts, sineEnvelope, sineWave, throwerAt, punch, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
+import { attacksAt, beatPulse, bossClock, bossMoves, bossPlace, bossSplits, countdownAt, countdownTimes, damageChips, damageCounter, damageTop, edgeWave, FIGHT_HOLD, healthGhost, launchAt, maestroSpot, shockFronts, sineEnvelope, sineWave, throwerAt, punch, restAmount, restSpot, shards, songProgress, piecesAt, spring, wavesAt, type Attack, type BossMove, type Hit, type Piece, type Split } from "./visuals.ts";
 
 export interface ArenaView {
   /** Visual song time: heard time plus the player's visual offset. */
@@ -31,8 +31,8 @@ export interface ArenaView {
   goLabel?: string;
   /** Where the fight starts and the song ends, for the progress line; null outside a fight. */
   span: { start: number; end: number } | null;
-  /** The end-of-fight animation: the boss dying (won) or the player shattering (lost), 0 to 1. */
-  outro?: { kind: "won" | "lost"; progress: number } | null;
+  /** The end-of-fight animation: the boss dying (won) or the player shattering (lost), 0 to 1, and wall-clock seconds since it began. */
+  outro?: { kind: "won" | "lost"; progress: number; since?: number } | null;
   /** The boss in view: its look, nameplate and colours. */
   boss: Pick<BossDef, "id" | "name" | "theme">;
   /** Wall-clock seconds, used only to float the boss on screens with no fight timeline (menu, title). */
@@ -561,17 +561,29 @@ export function drawArena(canvas: HTMLCanvasElement, v: ArenaView): void {
   const body = bossBody(base, moves, v.t, v.reducedMotion);
   // The maestro drifts about in quiet stretches and roams the whole screen in long ones (see maestroSpot).
   // Its spot is a function of song time alone, so in the outro, with song time frozen, it bursts where it floated to.
-  const clock = bossClock(v.timeline, v.t, v.idleClock);
+  const outro = v.outro ?? null;
+  // After you fall, the boss glides off to the empty side beside the end card and keeps idling there.
+  // Song time is frozen, so its motion carries on from the frozen time on the wall clock (nothing is judged now).
+  const fallen = outro?.kind === "lost" ? Math.max(0, outro.since ?? 0) : 0;
+  const rest = outro?.kind === "lost" ? restAmount(fallen) : 0;
+  const home = restSpot(w, h, w / dpr > 860);
+  const clock = outro?.kind === "lost" ? v.t + fallen : bossClock(v.timeline, v.t, v.idleClock);
   let sway = 0;
   if (v.boss.id === "maestro") {
-    const spot = maestroSpot(body, v.timeline, v.t, { area: { w, h, px: base.px, py: base.py, keepOut: base.br * 1.6 + 40 * s, margin: base.br * 1.1, bottom: base.br * 1.2 + 70 * s }, br: base.br, reducedMotion: v.reducedMotion, idleClock: v.idleClock });
-    body.x = spot.x;
-    body.y = spot.y;
-    sway = spot.sway;
+    const opts = { area: { w, h, px: base.px, py: base.py, keepOut: base.br * 1.6 + 40 * s, margin: base.br * 1.1, bottom: base.br * 1.2 + 70 * s }, br: base.br, reducedMotion: v.reducedMotion, idleClock: v.idleClock };
+    const spot = maestroSpot(body, v.timeline, v.t, opts);
+    const settled = rest > 0 ? maestroSpot(home, null, clock, { ...opts, idleClock: clock }) : spot;
+    body.x = spot.x + (settled.x - spot.x) * rest;
+    body.y = spot.y + (settled.y - spot.y) * rest;
+    sway = spot.sway + (settled.sway - spot.sway) * rest;
+  } else if (rest > 0) {
+    body.x += (home.x - body.x) * rest;
+    body.y += (home.y - body.y) * rest;
   }
+  // A boss frozen mid-hop or mid-squash eases back to round as it goes.
+  body.stretch = 1 + (body.stretch - 1) * (1 - rest);
   const G: Geometry = { ...base, s, half: 19 * s, lane: 62 * s, bx: body.x, by: body.y, topY: station(base, "up")[1], dpr };
   const pulse = beatPulse(v.grid, v.t) * (v.reducedMotion ? 0.4 : 1);
-  const outro = v.outro ?? null;
   const attacks = v.timeline && !outro ? attacksAt(v.timeline, v.t) : [];
 
   g.fillStyle = INK;

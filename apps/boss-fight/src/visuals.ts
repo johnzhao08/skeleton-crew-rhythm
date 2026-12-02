@@ -86,6 +86,23 @@ export function outroProgress(startMs: number, nowMs: number): number {
   return Math.max(0, Math.min(1, (nowMs - startMs) / OUTRO_MS));
 }
 
+/** How long the boss takes to glide from where the fight froze to its rest spot on a defeat, seconds. */
+export const REST_MOVE = 1.1;
+
+/**
+ * Where the boss settles after you fall: the empty right half beside the end card on a wide screen,
+ * or centred above the card on a narrow one, where the card fills the bottom. Canvas pixels.
+ */
+export function restSpot(w: number, h: number, wide: boolean): { x: number; y: number } {
+  return wide ? { x: w * 0.74, y: h * 0.44 } : { x: w / 2, y: h * 0.22 };
+}
+
+/** 0 to 1: how far the boss has glided to its rest spot, `since` wall-clock seconds into a defeat. */
+export function restAmount(since: number): number {
+  const x = Math.max(0, Math.min(1, since / REST_MOVE));
+  return x * x * (3 - 2 * x);
+}
+
 export interface Shard {
   /** Offset of the piece's centre from the block's centre, in block widths (-0.5 to 0.5). */
   x: number;
