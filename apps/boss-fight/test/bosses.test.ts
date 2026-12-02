@@ -36,20 +36,20 @@ const boss = (id: string): BossDef => {
 };
 
 describe("BOSSES", () => {
-  it("lists the lich first and the maestro second, and nothing else", () => {
+  it("lists the Drum Star first and the maestro second, and nothing else", () => {
     expect(BOSSES.map((b) => [b.id, b.name])).toEqual([
-      ["lich", "The Drum Star"],
+      ["star", "The Drum Star"],
       ["maestro", "The Phantom Maestro"],
     ]);
   });
 
   it("finds a boss by id, and returns undefined for an unknown id", () => {
-    expect(bossById("lich")).toBe(BOSSES[0]);
+    expect(bossById("star")).toBe(BOSSES[0]);
     expect(bossById("maestro")).toBe(BOSSES[1]);
     expect(bossById("nope")).toBeUndefined();
   });
 
-  it.each(["lich", "maestro"])("%s: chart loads with at least 40 slams and names the song file", (id) => {
+  it.each(["star", "maestro"])("%s: chart loads with at least 40 slams and names the song file", (id) => {
     const b = boss(id);
     const song = FIGHT.load(b.chart);
     expect(song.ok).toBe(true);
@@ -63,7 +63,7 @@ describe("themes", () => {
     expect(PLAYER_ORANGE).toBe("#ff8a1f");
   });
 
-  it.each(["lich", "maestro"])("%s: every colour is a #rrggbb hex, and none is the player orange or a player key", (id) => {
+  it.each(["star", "maestro"])("%s: every colour is a #rrggbb hex, and none is the player orange or a player key", (id) => {
     const theme: Theme = boss(id).theme;
     for (const [key, value] of Object.entries(theme)) {
       expect(value, key).toMatch(/^#[0-9a-f]{6}$/i);
@@ -72,8 +72,8 @@ describe("themes", () => {
     expect(Object.keys(theme).filter((k) => /player|orange/i.test(k))).toEqual([]);
   });
 
-  it("gives the lich its purple", () => {
-    const t = boss("lich").theme;
+  it("gives the Drum Star its purple", () => {
+    const t = boss("star").theme;
     expect(t.danger.toLowerCase()).toBe("#8f45ff");
     expect(t.dangerHi.toLowerCase()).toBe("#c3a0ff");
     expect(t.ink.toLowerCase()).toBe("#0c0814");
@@ -93,8 +93,8 @@ describe("themes", () => {
 });
 
 describe("songs", () => {
-  it("credits The 9th Circle for the lich under CC0, with the bundled chart", () => {
-    const b = boss("lich");
+  it("credits The 9th Circle for the Drum Star under CC0, with the bundled chart", () => {
+    const b = boss("star");
     expect(b.song.file).toBe("music/the-9th-circle.flac");
     expect(b.song.title).toBe("The 9th Circle");
     expect(b.song.artist).toBe("Joth");
@@ -153,9 +153,9 @@ describe("maestro encounter", () => {
 });
 
 describe("AUTHOR_SONGS", () => {
-  it("offers the lich's song, then the maestro's song, then a custom upload", () => {
+  it("offers the Drum Star's song, then the maestro's song, then a custom upload", () => {
     expect(AUTHOR_SONGS).toEqual([
-      { id: "lich", song: boss("lich").song },
+      { id: "star", song: boss("star").song },
       { id: "maestro", song: boss("maestro").song },
       { id: "custom" },
     ]);
@@ -176,7 +176,7 @@ describe("AUTHOR_SONGS", () => {
 
 describe("defaultAuthorSong", () => {
   it("returns each boss's own song id", () => {
-    expect(defaultAuthorSong("lich")).toBe("lich");
+    expect(defaultAuthorSong("star")).toBe("star");
     expect(defaultAuthorSong("maestro")).toBe("maestro");
   });
 
