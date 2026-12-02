@@ -53,6 +53,8 @@ const tracks = new Map<string, Promise<Track>>();
 let selection = 0;
 /** True while a take is being prepared (beat analysis), so the song cannot change under it. */
 let opening = false;
+/** A run, a take, take setup or a run starting: the selected song must not change. */
+const busy = () => opening || starting || author.recording || play.active;
 let song: Song | null = null;
 let timeline: CueTimeline | null = null;
 let score: Score | null = null;
@@ -150,7 +152,7 @@ function showSong(t: Entry): void {
 }
 
 function pick(t: Entry): void {
-  if (opening || author.recording || play.active) return;
+  if (busy()) return;
   const token = ++selection;
   current = t;
   track = bundled(t) ? null : t.track;
@@ -181,7 +183,7 @@ function pick(t: Entry): void {
 }
 
 function showMenu(): void {
-  if (opening || author.recording || play.active) return;
+  if (busy()) return;
   setTheme(THEMES[current.theme]);
   show("menu");
   say("");
@@ -259,7 +261,7 @@ function leadIn(s: Song): { from: number; go: number } {
 }
 
 async function start(): Promise<void> {
-  if (!song || play.active || author.recording || starting) return;
+  if (!song || busy()) return;
   starting = true;
   try {
     calibrator.cancelTapTest();
@@ -366,7 +368,7 @@ const draft = () => (track && author.track === track ? author.chart : null);
 function showDraft(prefix: string): void {
   const n = draft()?.cues.length ?? 0;
   $("author-status").textContent = `${prefix} Draft: ${n} notes.`.trim();
-  button("undo").disabled = !author.canUndo;
+  button("undo").disabled = !draft() || !author.canUndo;
   button("clear").disabled = button("export").disabled = n === 0;
   if (n && useChart(draft()!, "your chart")) return;
   if (bundled(current)) useChart(current.chart, "bundled chart");
@@ -430,27 +432,31 @@ $("chart-default").onclick = () => void (track && bundled(current) && !play.acti
 
 // ---------- Custom song ----------
 const music = $<HTMLInputElement>("music-file");
+/** Bumped on every file choice, so only the latest choice's decode is used. */
+let upload = 0;
 music.onchange = async () => {
   const f = music.files?.[0];
   music.value = "";
-  if (!f || opening || author.recording || play.active) return;
+  if (!f || busy()) return;
   const line = $("music-status");
   const file = checkAudioFile(f);
   if (!file.ok) return void (line.textContent = file.reason);
   line.textContent = `Reading ${f.name}…`;
+  const token = ++upload;
   try {
     const t = await openTrack(ctx, f.name, await f.arrayBuffer());
+    if (token !== upload) return;
     const length = checkDuration(t.buffer.duration);
     if (!length.ok) return void (line.textContent = length.reason);
     // The song cannot change under a run or a take that started while the file was decoding.
-    if (opening || author.recording || play.active) return void (line.textContent = `${f.name} was not used: a run started while it loaded.`);
+    if (busy()) return void (line.textContent = `${f.name} was not used: a run started while it loaded.`);
     CUSTOM.track = t;
     CUSTOM.title = songTitle(f.name);
     $("custom-title").textContent = CUSTOM.title;
     line.textContent = `${f.name} · ${clockText(t.buffer.duration)}`;
     if (current === CUSTOM) pick(CUSTOM);
   } catch (err) {
-    line.textContent = `Could not read ${f.name}: ${(err as Error).message}`;
+    if (token === upload) line.textContent = `Could not read ${f.name}: ${(err as Error).message}`;
   }
 };
 
