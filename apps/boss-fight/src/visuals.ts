@@ -230,16 +230,28 @@ export function countdownTimes(grid: Pick<BeatGrid, "beatAt" | "timeAt"> | null,
   return [grid.timeAt(beat - 3), grid.timeAt(beat - 2), grid.timeAt(beat - 1), go];
 }
 
-/** The countdown label showing at t and its age, or null before the 3 and once FIGHT has shown for 0.7 s. */
-export function countdownAt(grid: Pick<BeatGrid, "beatAt" | "timeAt"> | null, go: number, t: number): { label: string; age: number } | null {
+/**
+ * The countdown label showing at t and its age, or null before the 3 and once the last label
+ * (FIGHT, or `last` such as START) has shown for 0.7 s.
+ */
+export function countdownAt(grid: Pick<BeatGrid, "beatAt" | "timeAt"> | null, go: number, t: number, last = "FIGHT"): { label: string; age: number } | null {
   const times = countdownTimes(grid, go);
   for (let i = times.length - 1; i >= 0; i--) {
     if (times[i]! > t) continue;
     const age = t - times[i]!;
     const span = i === times.length - 1 ? FIGHT_HOLD : times[i + 1]! - times[i]!;
-    return age < span ? { label: COUNTDOWN_LABELS[i]!, age } : null;
+    return age < span ? { label: i === times.length - 1 ? last : COUNTDOWN_LABELS[i]!, age } : null;
   }
   return null;
+}
+
+/**
+ * The earliest song time a slam can land so its windup, `windupBeats` earlier, still starts at
+ * or after 0 s, with 1 ms to spare for rounding. 0 with no beat grid or no windup.
+ */
+export function earliestSlam(grid: Pick<BeatGrid, "beatAt" | "timeAt"> | null, windupBeats: number): number {
+  if (!grid || !windupBeats) return 0;
+  return grid.timeAt(grid.beatAt(0) + windupBeats) + 0.001;
 }
 
 /** Song progress from 0 to 1 between `start` and `end`, clamped. */
