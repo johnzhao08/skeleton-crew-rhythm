@@ -1,5 +1,7 @@
 # Kiroween 2026 project research
 
+> **Historical note, kept as a record of the idea selection.** This survey was written on November 20, before any code existed. Its top pick, Last Bus, was not built. We entered Skeleton Crew instead with a rhythm engine and two games, researched the next day in [rhythm engine timing research](rhythm-engine-research.md). The [project brief](skeleton-crew-project-brief.md) records that decision and the [submission write-up](submission.md) describes what shipped. The rules summary and 2025 winners below still apply.
+
 November 20, 2026 · Submission deadline Friday, December 4 at **5:00 p.m. Toronto time / 2:00 p.m. Pacific**. The ranking assumes roughly two weeks, a browser-first build, and no special hardware. [Official rules](https://kiroween.devpost.com/rules)
 
 ## Decision
