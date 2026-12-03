@@ -418,7 +418,6 @@ function refreshAuthor(): void {
   button("author-fight").disabled = !on.fight;
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-boss"], input[name="author-song"]')) r.disabled = !on.choices;
   $<HTMLInputElement>("author-audio").disabled = !on.upload;
-  $<HTMLInputElement>("author-clicks").disabled = !on.clicks;
 }
 
 function authorStatus(text: string): void {
@@ -496,7 +495,7 @@ async function beginTake(track: Track): Promise<void> {
   const earliest = earliestSlam(draft.grid ?? null, FIGHT.settings.windupBeats ?? 0);
   const from = Math.min(0, countdownTimes(draft.grid ?? null, earliest)[0]! - 0.4);
   await author.startTake(runtime, {
-    clicks: $<HTMLInputElement>("author-clicks").checked ? "onsets" : "none",
+    clicks: "none",
     sound: (c) => (c.kind === "warning" ? (w) => scheduleClick(ctx, w, { frequency: 330, gain: 0.25, duration: 0.12 }) : null),
     from,
     earliest,

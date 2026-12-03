@@ -62,7 +62,7 @@ export interface AuthorState {
  * Which author-screen controls are enabled (true) for a state. While anything is pending, nothing
  * that changes the draft, the song or the boss is offered, so stale work cannot land on a newer choice.
  */
-export function authorControls(s: AuthorState): Record<"record" | "undo" | "clear" | "export" | "import" | "fight" | "choices" | "upload" | "clicks", boolean> {
+export function authorControls(s: AuthorState): Record<"record" | "undo" | "clear" | "export" | "import" | "fight" | "choices" | "upload", boolean> {
   const free = !s.pending;
   const has = free && s.draftHere && s.cues > 0 && !s.recording;
   return {
@@ -74,6 +74,5 @@ export function authorControls(s: AuthorState): Record<"record" | "undo" | "clea
     fight: free && s.draftHere && s.slams > 0 && !s.recording,
     choices: free,
     upload: free,
-    clicks: free,
   };
 }
