@@ -1,7 +1,7 @@
-import { compileChart, NEUTRAL_CALIBRATION, type Calibration, type CompiledChart, type SoundFor } from "@skeleton-crew/engine";
+import { compileChart, NEUTRAL_CALIBRATION, serializeChart, type Calibration, type CompiledChart, type SoundFor } from "@skeleton-crew/engine";
 import { describe, expect, it } from "vitest";
 import { AuthoringSession, type TakeRuntime, type Track } from "../src/index.ts";
-import { beat, onset, plugin } from "./helpers.ts";
+import { beat, chart, onset, plugin } from "./helpers.ts";
 
 const track = (name = "song.wav"): Track => ({ recording: { name, sha256: name, byteLength: 1, duration: 30 }, buffer: { duration: 30 } as AudioBuffer, mono: new Float32Array(0) });
 const analysis = { beats: Array.from({ length: 9 }, (_, i) => beat(`b-${i}`, 10 + i * 0.5)), onsets: [onset("o-1", 11.02), onset("o-snare", 12.384)] };
@@ -131,5 +131,89 @@ describe("AuthoringSession", () => {
     s.key("a", 11_000, "down");
     s.finishTake();
     expect(s.export()).toMatchObject({ ok: true, fileName: "song.chart.json" });
+  });
+});
+
+describe("AuthoringSession.importDraft", () => {
+  /** A take on `t` with one press at 11 s, exported as chart JSON. */
+  async function exported(t: Track): Promise<string> {
+    const s = session();
+    await s.open(t);
+    await s.startTake(fakeRuntime());
+    s.key("a", 11_000, "down");
+    s.finishTake();
+    return s.export()!.text;
+  }
+
+  it("makes exported chart JSON the draft for its own track without analysing it again", async () => {
+    let runs = 0;
+    const s = new AuthoringSession(plugin, {}, { analyze: async () => (runs++, analysis) });
+    const t = track();
+    const out = s.importDraft(t, await exported(t));
+    expect(out.ok).toBe(true);
+    expect(s.track).toBe(t);
+    expect(s.chart!.cues).toHaveLength(1);
+    expect(s.chart!.beats).toEqual(analysis.beats);
+    expect(await s.open(t)).toBe(s.chart);
+    expect(runs).toBe(0);
+  });
+
+  it("can be undone back to the draft that was on the same track", async () => {
+    const s = session();
+    const t = track();
+    const text = await exported(t);
+    await s.open(t);
+    const rt = fakeRuntime();
+    for (const ms of [11_000, 12_000]) {
+      await s.startTake(rt);
+      s.key("a", ms, "down");
+      s.finishTake();
+    }
+    expect(s.importDraft(t, text).ok).toBe(true);
+    expect(s.chart!.cues).toHaveLength(1);
+    expect(s.undo()).toBe(true);
+    expect(s.chart!.cues).toHaveLength(2);
+  });
+
+  it("refuses a chart made for other audio, names that audio, and keeps the draft", async () => {
+    const s = session();
+    const mine = track();
+    await s.open(mine);
+    const before = s.chart;
+    const out = s.importDraft(mine, await exported(track("other.wav")));
+    expect(out).toMatchObject({ ok: false, madeFor: "other.wav" });
+    expect(s.chart).toBe(before);
+  });
+
+  it("refuses text that is not a chart, saying so rather than blaming the audio", () => {
+    const s = session();
+    for (const text of ["{", "[1, 2]", '{"hello": 1}']) {
+      const out = s.importDraft(track(), text);
+      expect(out.ok, text).toBe(false);
+      if (!out.ok) {
+        expect(out.reason, text).toMatch(/not a chart/i);
+        expect(out.madeFor, text).toBeUndefined();
+      }
+    }
+    expect(s.chart).toBeNull();
+  });
+
+  it("refuses a chart with cue kinds this game does not have", () => {
+    const s = session();
+    const t = track();
+    const text = serializeChart({ ...chart(), recording: t.recording, cues: [{ id: "x-1", kind: "laser", at: { type: "time", time: 11 }, judged: true }] });
+    const out = s.importDraft(t, text);
+    expect(out).toMatchObject({ ok: false, reason: "This chart is for another game: it has laser cues" });
+    expect(s.chart).toBeNull();
+  });
+
+  it("refuses while a take is recording", async () => {
+    const s = session();
+    const t = track();
+    const text = await exported(t);
+    await s.open(t);
+    await s.startTake(fakeRuntime());
+    expect(s.importDraft(t, text).ok).toBe(false);
+    expect(s.recording).toBe(true);
   });
 });
