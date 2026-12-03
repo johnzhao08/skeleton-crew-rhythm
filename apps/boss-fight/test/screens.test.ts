@@ -96,11 +96,15 @@ describe("menuStep", () => {
 
 describe("authorControls", () => {
   const idle = { pending: false, recording: false, draftHere: true, cues: 4, slams: 4, canUndo: true, hasTrack: true };
-  const all = ["record", "undo", "clear", "export", "import", "fight", "choices", "upload", "clicks"] as const;
+  const all = ["record", "undo", "clear", "export", "import", "fight", "choices", "upload"] as const;
 
   it("enables every control with a draft on the chosen song and nothing pending", () => {
     const c = authorControls(idle);
     for (const k of all) expect(c[k], k).toBe(true);
+  });
+
+  it("has no drum-click toggle: takes record over the song alone", () => {
+    expect(Object.keys(authorControls(idle)).sort()).toEqual([...all].sort());
   });
 
   it("disables every control while analysis, take startup or an upload is pending", () => {
