@@ -137,6 +137,7 @@ kbd.hint {
 }
 button.go:disabled kbd.hint { opacity: 0.6; }
 .file input { display: none; }
+.file:has(input:disabled) { color: var(--mute); opacity: 0.5; cursor: default; border-color: var(--line); }
 .file:focus-within { outline: 2px solid var(--danger-hi); outline-offset: 3px; }
 
 /* Title and end cards: left of the arena, clear of the boss and the lanes. */

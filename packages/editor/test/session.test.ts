@@ -185,10 +185,16 @@ describe("AuthoringSession.importDraft", () => {
     expect(s.chart).toBe(before);
   });
 
-  it("refuses text that is not a chart", () => {
+  it("refuses text that is not a chart, saying so rather than blaming the audio", () => {
     const s = session();
-    expect(s.importDraft(track(), "{").ok).toBe(false);
-    expect(s.importDraft(track(), "[1, 2]").ok).toBe(false);
+    for (const text of ["{", "[1, 2]", '{"hello": 1}']) {
+      const out = s.importDraft(track(), text);
+      expect(out.ok, text).toBe(false);
+      if (!out.ok) {
+        expect(out.reason, text).toMatch(/not a chart/i);
+        expect(out.madeFor, text).toBeUndefined();
+      }
+    }
     expect(s.chart).toBeNull();
   });
 
@@ -197,7 +203,7 @@ describe("AuthoringSession.importDraft", () => {
     const t = track();
     const text = serializeChart({ ...chart(), recording: t.recording, cues: [{ id: "x-1", kind: "laser", at: { type: "time", time: 11 }, judged: true }] });
     const out = s.importDraft(t, text);
-    expect(out.ok).toBe(false);
+    expect(out).toMatchObject({ ok: false, reason: "This chart is for another game: it has laser cues" });
     expect(s.chart).toBeNull();
   });
 

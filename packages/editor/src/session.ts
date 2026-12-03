@@ -133,9 +133,13 @@ export class AuthoringSession {
     } catch (err) {
       return { ok: false, reason: `Not a chart file: ${(err as Error).message}` };
     }
+    // Without its recording reference, a file cannot be matched to any audio: it is not an exported chart.
+    if (read.changes.some((c) => c.path === "/recording")) return { ok: false, reason: "Not a chart file: it names no recording" };
     if (!read.match.ok) return { ok: false, reason: read.match.reason, madeFor: read.chart.recording.name };
     // Strict: a cue kind this game does not have (another game's chart) refuses the chart instead of being dropped.
     const errors = compileChart(read.chart, { kinds: this.plugin.kinds, strictKinds: true }).issues.filter((i) => i.severity === "error");
+    const foreign = [...new Set(read.chart.cues.filter((c) => !this.plugin.kinds.get(c.kind)).map((c) => c.kind))];
+    if (foreign.length) return { ok: false, reason: `This chart is for another game: it has ${foreign.join(", ")} cues` };
     if (errors.length) return { ok: false, reason: `This chart does not fit this game: ${errors.slice(0, 3).map((i) => i.message).join("; ")}` };
     if (this.current?.track === track) this.change(read.chart);
     else {

@@ -184,6 +184,7 @@ function pick(t: Entry): void {
   showSong(t);
   // The authoring draft belongs to one song's audio; its controls wait until that song is chosen again.
   button("undo").disabled = button("clear").disabled = button("export").disabled = true;
+  $<HTMLInputElement>("chart-import").disabled = true;
   $("author-status").textContent = "";
   if (!bundled(t)) {
     show("custom");
@@ -400,6 +401,7 @@ function showDraft(prefix: string): void {
   $("author-status").textContent = `${prefix} Draft: ${n} notes.`.trim();
   button("undo").disabled = !draft() || !author.canUndo;
   button("clear").disabled = button("export").disabled = n === 0;
+  $<HTMLInputElement>("chart-import").disabled = !track;
   if (n && useChart(draft()!, "your chart")) return;
   if (bundled(current)) useChart(current.chart, "bundled chart");
   else noSong();
@@ -447,6 +449,23 @@ $("export").onclick = () => {
   URL.revokeObjectURL(a.href);
 };
 
+// Import makes an exported chart the draft on the chosen song, so it can be played, extended or exported again.
+const importer = $<HTMLInputElement>("chart-import");
+importer.onchange = async () => {
+  const f = importer.files?.[0];
+  importer.value = "";
+  const t = track;
+  if (!f || !t || busy() || current !== CUSTOM) return;
+  const text = await f.text();
+  if (track !== t || busy()) return;
+  const out = author.importDraft(t, text);
+  if (out.ok) return showDraft(`Imported ${f.name}${out.changes.length ? ` with ${out.changes.length} repairs` : ""}.`);
+  const line = $("author-status");
+  if (!out.madeFor || out.madeFor === t.recording.name) return void (line.textContent = `Could not import ${f.name}: ${out.reason}.`);
+  const song = BUNDLED.find((b) => b.chart.recording.name === out.madeFor)?.title;
+  line.textContent = `${f.name} was made for ${song ? `“${song}”` : out.madeFor}. ${song ? `Choose ${song} under Music` : `Choose music and pick ${out.madeFor}`}, then import again.`;
+};
+
 // ---------- Custom song ----------
 const music = $<HTMLInputElement>("music-file");
 /** Bumped on every file choice, so only the latest choice's decode is used. */
@@ -480,6 +499,7 @@ const UPLOAD_HINT = "Up to 50 MB and 10 minutes. The music stays in this browser
 /** The song choices and the file button cannot change while a take is being prepared. */
 function lockSongs(on: boolean): void {
   music.disabled = on;
+  importer.disabled = on || !track;
   for (const b of $("custom-songs").querySelectorAll<HTMLButtonElement>(".song-choice")) b.disabled = on;
 }
 

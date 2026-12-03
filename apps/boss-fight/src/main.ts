@@ -413,6 +413,7 @@ function refreshAuthor(): void {
   button("author-undo").disabled = !on.undo;
   button("author-clear").disabled = !on.clear;
   button("author-export").disabled = !on.export;
+  $<HTMLInputElement>("author-import").disabled = !on.import;
   // The draft fights on its own track, so the boss's song need not have loaded.
   button("author-fight").disabled = !on.fight;
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="author-boss"], input[name="author-song"]')) r.disabled = !on.choices;
@@ -563,6 +564,21 @@ $("author-export").onclick = () => {
   a.click();
   URL.revokeObjectURL(a.href);
   authorStatus(`Exported ${out.fileName}.`);
+};
+// Import makes an exported chart the draft on the chosen song, so it can be fought, extended or exported again.
+$<HTMLInputElement>("author-import").onchange = async (e) => {
+  const input = e.target as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  const track = authorTrack;
+  if (!f || !track || pending || play.active || author.recording) return;
+  const text = await f.text();
+  if (authorTrack !== track || pending || play.active || author.recording) return;
+  const out = author.importDraft(track, text);
+  if (out.ok) return showDraft(`Imported ${f.name}${out.changes.length ? ` with ${out.changes.length} repairs` : ""}.`);
+  if (!out.madeFor || out.madeFor === track.recording.name) return authorStatus(`Could not import ${f.name}: ${out.reason}.`);
+  const song = BOSSES.find((b) => b.chart.recording.name === out.madeFor)?.song.title;
+  authorStatus(`${f.name} was made for ${song ? `“${song}”` : out.madeFor}. ${song ? `Choose “${song}” under Song` : `Upload ${out.madeFor}`}, then import again.`);
 };
 $<HTMLInputElement>("author-audio").onchange = async (e) => {
   const input = e.target as HTMLInputElement;
