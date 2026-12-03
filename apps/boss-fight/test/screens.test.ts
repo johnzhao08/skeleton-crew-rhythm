@@ -96,7 +96,7 @@ describe("menuStep", () => {
 
 describe("authorControls", () => {
   const idle = { pending: false, recording: false, draftHere: true, cues: 4, slams: 4, canUndo: true, hasTrack: true };
-  const all = ["record", "undo", "clear", "export", "fight", "choices", "upload", "clicks"] as const;
+  const all = ["record", "undo", "clear", "export", "import", "fight", "choices", "upload", "clicks"] as const;
 
   it("enables every control with a draft on the chosen song and nothing pending", () => {
     const c = authorControls(idle);
@@ -122,6 +122,15 @@ describe("authorControls", () => {
 
   it("cannot record before the chosen song has loaded", () => {
     expect(authorControls({ ...idle, hasTrack: false }).record).toBe(false);
+  });
+
+  it("offers import once the chosen song has loaded, with or without a draft on it", () => {
+    expect(authorControls({ ...idle, draftHere: false, cues: 0, slams: 0, canUndo: false }).import).toBe(true);
+    expect(authorControls({ ...idle, hasTrack: false }).import).toBe(false);
+  });
+
+  it("offers no import while a take is recording", () => {
+    expect(authorControls({ ...idle, recording: true }).import).toBe(false);
   });
 });
 
