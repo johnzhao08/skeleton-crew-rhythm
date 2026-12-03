@@ -1,7 +1,10 @@
-import { inputSongTime, scheduleClick, type AnalysisProgress, type AnalysisResult, type Calibration, type Chart, type RhythmRuntime, type SoundFor } from "@skeleton-crew/engine";
-import { analyzeTrack, auditionCues, compileFor, exportChart, newChart, type Track } from "./io.ts";
+import { compileChart, inputSongTime, scheduleClick, type AnalysisProgress, type AnalysisResult, type Calibration, type Chart, type ChartChange, type RhythmRuntime, type SoundFor } from "@skeleton-crew/engine";
+import { analyzeTrack, auditionCues, compileFor, exportChart, importChart, newChart, type Track } from "./io.ts";
 import type { EditorPlugin } from "./plugin.ts";
 import { recordTaps, TapRecorder, type RecordOptions } from "./record.ts";
+
+/** What `importDraft` did: the new draft and any repairs, or why the chart was refused. `madeFor` names the chart's audio when it is not `track`. */
+export type DraftImport = { ok: true; chart: Chart; changes: ChartChange[] } | { ok: false; reason: string; madeFor?: string };
 
 /** The parts of RhythmRuntime a take plays on. */
 export type TakeRuntime = Pick<RhythmRuntime, "setBuffer" | "setChart" | "seek" | "play" | "pause"> & {
@@ -114,6 +117,32 @@ export class AuthoringSession {
 
   clear(): void {
     if (this.current?.chart.cues.length) this.change({ ...this.current.chart, cues: [] });
+  }
+
+  /**
+   * Make exported chart JSON the draft for `track`. The chart must be made for that audio and
+   * compile with the plugin's cue kinds; otherwise the draft is left as it was. It keeps its own
+   * beat and onset markers, so the track is not analysed again. Undo returns to the previous
+   * draft when that draft was on the same track.
+   */
+  importDraft(track: Track, text: string): DraftImport {
+    if (this.take) return { ok: false, reason: "Finish the take before importing a chart" };
+    let read: ReturnType<typeof importChart>;
+    try {
+      read = importChart(text, track.recording);
+    } catch (err) {
+      return { ok: false, reason: `Not a chart file: ${(err as Error).message}` };
+    }
+    if (!read.match.ok) return { ok: false, reason: read.match.reason, madeFor: read.chart.recording.name };
+    // Strict: a cue kind this game does not have (another game's chart) refuses the chart instead of being dropped.
+    const errors = compileChart(read.chart, { kinds: this.plugin.kinds, strictKinds: true }).issues.filter((i) => i.severity === "error");
+    if (errors.length) return { ok: false, reason: `This chart does not fit this game: ${errors.slice(0, 3).map((i) => i.message).join("; ")}` };
+    if (this.current?.track === track) this.change(read.chart);
+    else {
+      this.current = { track, chart: read.chart };
+      this.history = [];
+    }
+    return { ok: true, chart: read.chart, changes: read.changes };
   }
 
   /** The draft as chart JSON, or the errors that stop it exporting. Null with no draft. */
